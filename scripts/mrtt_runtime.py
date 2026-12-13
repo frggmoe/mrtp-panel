@@ -156,7 +156,7 @@ def certificate_pin():
 def server_access(provider):
     """What the config link carries for server binding: the API pin, the default service and MDTT."""
     cfg = R['settings']('mrtt')
-    access = {'pin': certificate_pin()}
+    access = {'pin': certificate_pin(), 'server_selected': provider in ('vk', 'max')}
     if provider in ('vk', 'max'):
         access['prov'] = provider
     domain = mdtt_domain(cfg)

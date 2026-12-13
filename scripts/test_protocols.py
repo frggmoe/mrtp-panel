@@ -58,6 +58,17 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(p.published_tcp_ports('mrtt'),[56002])
         self.assertEqual(p.published_tcp_ports('qwdtt'),[])
 
+    def test_mrtt_server_mode_follows_assignment_not_shared_mdtt(self):
+        mdtt = p.mrtt.folder()/'mdtt'
+        mdtt.mkdir(parents=True)
+        (mdtt/'encrypt_key.txt').write_text('a'*32)
+        with patch.object(p.mrtt, 'certificate_pin', return_value='sha256/test'), patch.object(p, 'settings', return_value={'mdtt_domain':'m.example.org'}):
+            for provider in ('', 'vk', 'max'):
+                access = json.loads(p.mrtt.server_access(provider))
+                self.assertEqual(access['server_selected'], bool(provider))
+                self.assertEqual(access.get('prov', ''), provider)
+                self.assertEqual(access['dns'], 'm.example.org')
+
     def test_mrtt_links_are_built_once_per_content(self):
         rows=[{'password':'client','name':'Phone'}]
         p.mrtt.folder().mkdir(parents=True)
