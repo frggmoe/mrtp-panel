@@ -33,8 +33,6 @@ def patch(root, name, pool):
         return
     if name == 'mrtt':
         # The subnet comes from --tun-addr; the panel needs unlimited configs and passwords without expiry (days 0).
-        p = root/'server/database_bot.go'
-        replace(p, 'maxGeneratedPasswords = 10', 'maxGeneratedPasswords = 65023')
         p = root/'server/admin_api.go'
         replace(p, 'days := 30', 'days := 0')
         text = p.read_text(encoding='utf-8')
