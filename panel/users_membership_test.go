@@ -51,6 +51,9 @@ func TestFailedMembershipRollsBackNewUser(t *testing.T) {
 
 func TestBrowserSubscriptionProvisioning(t *testing.T) {
 	initMembershipDB(t)
+	if err := initI18n(); err != nil {
+		t.Fatal(err)
+	}
 	if err := initTemplates(); err != nil {
 		t.Fatal(err)
 	}
