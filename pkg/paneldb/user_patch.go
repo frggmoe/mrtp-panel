@@ -8,6 +8,12 @@ import (
 
 // UpsertUser inserts or replaces one wdtt_users row without touching other users.
 func UpsertUser(db *sql.DB, mainPassword, password string, u *User) error {
+	return UpsertUserWithProtocols(db, mainPassword, password, u, nil)
+}
+
+// UpsertUserWithProtocols makes memberships visible at the same time as the user.
+// Passing nil preserves the existing memberships or the legacy WDTT default.
+func UpsertUserWithProtocols(db *sql.DB, mainPassword, password string, u *User, selected *[]string) error {
 	if db == nil || u == nil {
 		return fmt.Errorf("nil db or user")
 	}
@@ -48,6 +54,11 @@ func UpsertUser(db *sql.DB, mainPassword, password string, u *User) error {
 		u.TotalBytes, u.MaxDownMBps, u.MaxUpMBps, u.DeactivationFlags(), u.Comment, u.Ports, u.VkHash, u.SubID, u.LastSeenAt,
 	); err != nil {
 		return err
+	}
+	if selected != nil {
+		if err := setUserProtocolsTx(tx, u.SubID, *selected); err != nil {
+			return err
+		}
 	}
 	if err := bumpUsersRevInTx(tx); err != nil {
 		return err

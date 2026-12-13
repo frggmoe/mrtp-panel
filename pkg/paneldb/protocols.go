@@ -64,6 +64,21 @@ func UserProtocols(db *sql.DB, subID string) ([]string, error) {
 }
 
 func SetUserProtocols(db *sql.DB, subID string, protocols []string) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := setUserProtocolsTx(tx, subID, protocols); err != nil {
+		return err
+	}
+	if err := bumpUsersRevInTx(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func setUserProtocolsTx(tx *sql.Tx, subID string, protocols []string) error {
 	if subID == "" {
 		return fmt.Errorf("у пользователя нет идентификатора подписки")
 	}
@@ -77,16 +92,8 @@ func SetUserProtocols(db *sql.DB, subID string, protocols []string) error {
 	if err != nil {
 		return err
 	}
-	tx, err := db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
 	if _, err := tx.Exec(`INSERT INTO vpn_user_inbounds(sub_id,protocols) VALUES(?,?) ON CONFLICT(sub_id) DO UPDATE SET protocols=excluded.protocols`, subID, string(raw)); err != nil {
 		return err
 	}
-	if err := bumpUsersRevInTx(tx); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return nil
 }

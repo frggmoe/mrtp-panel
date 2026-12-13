@@ -304,14 +304,14 @@ func patchUserDeviceBindingsNorm(db *PasswordsDB, password string, entry *Passwo
 	return err
 }
 
-func upsertUserNorm(db *PasswordsDB, password string, entry *PasswordEntry) error {
+func upsertUserNorm(db *PasswordsDB, password string, entry *PasswordEntry, selected *[]string) error {
 	if !panelDBEnabled() || db == nil || entry == nil {
 		return fmt.Errorf("panel database not available")
 	}
 	if err := mergeTrafficFromDisk(db); err != nil {
 		return err
 	}
-	err := paneldb.UpsertUser(panelDB, db.MainPassword, password, userEntryToPaneldb(entry))
+	err := paneldb.UpsertUserWithProtocols(panelDB, db.MainPassword, password, userEntryToPaneldb(entry), selected)
 	if err == nil {
 		invalidatePasswordsCache()
 	}

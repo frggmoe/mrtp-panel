@@ -54,7 +54,7 @@ type protocolSubscription struct {
 
 func readLocalProtocolSubscriptions() map[string]protocolSubscription {
 	var all map[string]protocolSubscription
-	data, err := os.ReadFile("/etc/wdtt/protocol-subscriptions.json")
+	data, err := os.ReadFile(wdttConfigDir + "/protocol-subscriptions.json")
 	if err != nil || json.Unmarshal(data, &all) != nil {
 		return nil
 	}

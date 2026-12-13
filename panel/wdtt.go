@@ -461,7 +461,7 @@ func validPassword(pw string) bool {
 	return len(pw) >= 1 && len(pw) <= 128
 }
 
-func createUser(password string, entry *PasswordEntry) (string, error) {
+func createUser(password string, entry *PasswordEntry, selected *[]string) (string, error) {
 	if entry == nil {
 		entry = &PasswordEntry{}
 	}
@@ -491,7 +491,7 @@ func createUser(password string, entry *PasswordEntry) (string, error) {
 		entry.SubID = subID
 	}
 	db.Passwords[password] = entry
-	if err := upsertUserNorm(db, password, entry); err != nil {
+	if err := upsertUserNorm(db, password, entry, selected); err != nil {
 		return "", err
 	}
 	if ids := allEntryDeviceIDsPanel(entry); len(ids) > 0 {

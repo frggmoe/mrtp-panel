@@ -345,13 +345,9 @@ func (a *App) handleUserAdd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	entry := passwordEntryFromReq(req)
-	pw, err := createUser(strings.TrimSpace(req.Password), entry)
+	pw, err := createUser(strings.TrimSpace(req.Password), entry, req.Inbounds)
 	if err != nil {
 		jsonError(w, err.Error(), 400)
-		return
-	}
-	if err := saveUserInbounds(pw, req.Inbounds); err != nil {
-		jsonError(w, err.Error(), 500)
 		return
 	}
 	jsonOK(w, map[string]interface{}{"password": pw})
