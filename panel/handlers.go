@@ -323,6 +323,10 @@ func (a *App) handleUserAdd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Inbounds != nil {
+		if len(*req.Inbounds) == 0 {
+			jsonError(w, "Выберите хотя бы один инбаунд", http.StatusBadRequest)
+			return
+		}
 		if err := paneldb.ValidateProtocols(*req.Inbounds); err != nil {
 			jsonError(w, err.Error(), 400)
 			return

@@ -196,6 +196,22 @@ class ProtocolTests(unittest.TestCase):
             create.assert_not_called()
 
 
+    def test_deleted_member_failure_does_not_block_new_subscription(self):
+        master=dict(sub_id='new',password='native',comment='A'*200,vk_hash='',expires_at=0,is_deactivated=0,
+                    total_bytes=0,up_bytes=0,down_bytes=0,max_down_mbps=0,max_up_mbps=0,max_devices=1)
+        with p.locked():
+            state=p.state();state['profiles']={'mrtt':True,'freeturn':True}
+            state['bundles']={'removed':{'members':{'freeturn':'old'}}};p.save(state)
+        rows={'freeturn':[dict(password='old',enabled=True)],'mrtt':[]}
+        created=dict(password='member',enabled=True,link='mrtt://test')
+        with patch.object(p,'native_users',return_value=[master]), patch.object(p,'selected_protocols',return_value=['mrtt']), patch.object(p,'create_user',return_value=created) as create, patch.object(p,'display_users',return_value=[created]), patch.object(p,'mutate_user'), patch.object(p,'enabled_user',side_effect=RuntimeError('offline')):
+            _,errors=p.sync_subscription_bundles(rows,set(rows))
+            self.assertEqual(errors,['removed/freeturn: offline'])
+            self.assertEqual(len(create.call_args.args[1]['name']),128)
+            self.assertEqual(json.loads((p.ROOT.parent/'protocol-subscriptions.json').read_text())['new']['connections'][0]['link'],'mrtt://test')
+            p.sync_subscription_bundles(rows,set(rows))
+            create.assert_called_once()
+
     def test_unified_user_has_one_route_choice_for_all_memberships(self):
         master=dict(sub_id='identity',password='native',comment='Person',vk_hash='',expires_at=0,is_deactivated=0,
                     total_bytes=0,up_bytes=0,down_bytes=0,max_down_mbps=0,max_up_mbps=0,max_devices=1)

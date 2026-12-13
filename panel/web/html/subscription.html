@@ -157,7 +157,12 @@
                     </a-form>
 
                     {{ if not .result }}
-                    <a-alert type="info" show-icon message="Конфиги пока недоступны" description="Убедитесь, что к подписке привязан активный инбаунд. Для новой подписки дождитесь выдачи конфигов."></a-alert>
+                    {{ if .assigned }}
+                    <a-alert type="info" show-icon :message="checking ? 'Проверяем готовность конфигов' : 'Конфиги не получены'"
+                        :description="checking ? 'Когда конфиги будут готовы, они появятся здесь автоматически.' : 'Обновите страницу или попросите администратора проверить инбаунд и доступность ноды.'"></a-alert>
+                    {{ else }}
+                    <a-alert type="warning" show-icon message="Инбаунд не выбран" description="Попросите администратора привязать включённый инбаунд к подписке. Затем обновите страницу."></a-alert>
+                    {{ end }}
                     {{ end }}
                     <br />
                     <div v-for="(link, idx) in links" :key="link"
@@ -187,7 +192,7 @@
 </a-layout>
 
 <!-- Bootstrap data for external JS -->
-<template id="subscription-data" data-sid="{{ .sId }}" data-sub-url="{{ .subUrl }}" data-subjson-url="{{ .subJsonUrl }}" data-subclash-url="{{ .subClashUrl }}"
+<template id="subscription-data" data-pending="{{ if and .assigned (not .result) }}1{{ end }}" data-sid="{{ .sId }}" data-sub-url="{{ .subUrl }}" data-subjson-url="{{ .subJsonUrl }}" data-subclash-url="{{ .subClashUrl }}"
     data-download="{{ .download }}" data-upload="{{ .upload }}" data-used="{{ .used }}" data-total="{{ .total }}"
     data-remained="{{ .remained }}" data-expire="{{ .expire }}" data-lastonline="{{ .lastOnline }}"
     data-downloadbyte="{{ .downloadByte }}" data-uploadbyte="{{ .uploadByte }}" data-totalbyte="{{ .totalByte }}"

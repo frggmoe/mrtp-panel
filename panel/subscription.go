@@ -280,6 +280,7 @@ func (a *App) handleSubscription(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	w.Header().Set("Cache-Control", "private, no-store")
 	path := normalizeSubPath(a.cfg.SubPath)
 	if !strings.HasPrefix(r.URL.Path, path) {
 		http.NotFound(w, r)
@@ -338,7 +339,13 @@ func (a *App) handleSubscription(w http.ResponseWriter, r *http.Request) {
 				bundleLinks, bundleTitles = links, titles
 			}
 		}
-		a.serveSubInfoPage(w, r, subID, info, bundleLinks, bundleTitles, connections)
+		if len(bundleLinks) > 0 {
+			w.Header().Set("X-Subscription-Ready", "1")
+		}
+		if r.Method == http.MethodHead {
+			return
+		}
+		a.serveSubInfoPage(w, r, subID, info, bundleLinks, bundleTitles, connections, len(protocols) > 0)
 		return
 	}
 	if len(bundleLinks) == 0 {
@@ -439,7 +446,7 @@ func (a *App) applySubHeaders(w http.ResponseWriter, userInfoHeader string) {
 	w.Header().Set("Content-Disposition", "attachment; filename=wdtt")
 }
 
-func (a *App) serveSubInfoPage(w http.ResponseWriter, r *http.Request, subID string, info *subUserInfo, links, linkTitles []string, connections []protocolSubscriptionConnection) {
+func (a *App) serveSubInfoPage(w http.ResponseWriter, r *http.Request, subID string, info *subUserInfo, links, linkTitles []string, connections []protocolSubscriptionConnection, assigned bool) {
 	if htmlTemplates == nil {
 		http.Error(w, "templates not loaded", http.StatusInternalServerError)
 		return
@@ -494,6 +501,7 @@ func (a *App) serveSubInfoPage(w http.ResponseWriter, r *http.Request, subID str
 		"totalByte":    total,
 		"datepicker":   "gregorian",
 		"result":       links,
+		"assigned":     assigned,
 		"linkTitles":   linkTitles,
 	}
 	var configs []string

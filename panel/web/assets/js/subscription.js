@@ -109,9 +109,35 @@
       themeSwitcher,
       app: data,
       links: rawLinks,
+      checking: el.dataset.pending === '1',
       lang: '',
     },
     async mounted() {
+      if (this.checking) {
+        const check = async () => {
+          for (const delay of [2, 3, 5, 10, 15, 25]) {
+            await new Promise(resolve => setTimeout(resolve, delay * 1000));
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 8000);
+            try {
+              const res = await fetch(location.href, {
+                method: 'HEAD', headers: {Accept: 'text/html'}, cache: 'no-store', signal: controller.signal,
+              });
+              if (res.ok && res.headers.get('X-Subscription-Ready') === '1') {
+                location.reload();
+                return;
+              }
+              if (res.status === 404) break;
+            } catch (_) {
+              // A temporary network error should not stop the next check.
+            } finally {
+              clearTimeout(timer);
+            }
+          }
+          this.checking = false;
+        };
+        check();
+      }
       this.lang = LanguageManager.getLanguage();
       const tpl = document.getElementById('subscription-data');
       const sj = tpl ? tpl.getAttribute('data-subjson-url') : '';

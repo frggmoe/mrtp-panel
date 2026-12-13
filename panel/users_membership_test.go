@@ -10,6 +10,15 @@ import (
 	"github.com/ildarmaga/wdtt/pkg/paneldb"
 )
 
+func TestRejectExplicitlyEmptyInbounds(t *testing.T) {
+	r := httptest.NewRequest("POST", "/panel/api/users/add", strings.NewReader(`{"inbounds":[]}`))
+	w := httptest.NewRecorder()
+	(&App{}).handleUserAdd(w, r)
+	if w.Code != 400 || !strings.Contains(w.Body.String(), "инбаунд") {
+		t.Fatal(w.Code, w.Body.String())
+	}
+}
+
 func TestMembershipUpdatePreservesUserSettings(t *testing.T) {
 	oldDB, oldPath, oldDir := panelDB, panelDBPath, wdttConfigDir
 	wdttConfigDir = t.TempDir()

@@ -278,7 +278,7 @@ def node_inventory(node,snapshot,now):
 def adopt_users(node,snapshot):
     registry=read(ROOT/'inbounds.json',{})
     for p in snapshot.get('profiles',[]):
-        if not p.get('template'):registry[node['id']+'--'+p['id']]=dict(node_id=node['id'],local_id=p['id'],name=node['name']+' · '+p['name'],present=bool(p.get('present')))
+        if not p.get('template'):registry[node['id']+'--'+p['id']]=dict(node_id=node['id'],local_id=p['id'],name=node['name']+' · '+p['name'],present=bool(p.get('present')),enabled=p.get('enabled',True))
     incoming=snapshot['users'];memberships=incoming['memberships']
     with sqlite3.connect(BASE/'panel.db',timeout=15) as db:
         db.row_factory=sqlite3.Row;columns={r[1] for r in db.execute('PRAGMA table_info(wdtt_users)')}
@@ -383,6 +383,7 @@ def reconcile():
             if node['status']=='installing':
                 snap=verified_snapshot(node)
                 with locked():adopt_users(node,snap)
+                users=export_users()
                 node['status']='ready'
             if node['status']!='ready':continue
             control=dict(users,rows=[{k:v for k,v in u.items() if k not in ('up_bytes','down_bytes','last_seen_at')} for u in users['rows']])
@@ -390,8 +391,9 @@ def reconcile():
             signature_path=node_directory(node)/'users.signature'
             if not signature_path.exists() or signature_path.read_text()!=signature:
                 remote(node,dict(op='sync-users',users=users,node_id=node['id']));signature_path.write_text(signature)
+            snapshots[node['id']]=verified_snapshot(node)
             sync_routing(node)
-            snapshots[node['id']]=verified_snapshot(node);node.pop('error',None)
+            node.pop('error',None)
         except Exception as error:node['error']=str(error);node['retry_after']=int(time.time())+30
         with locked():
             current=state()
@@ -403,7 +405,7 @@ def reconcile():
     for n in s['nodes']:
         if n['id']=='local':continue
         for p in snapshots.get(n['id'],{}).get('profiles',[]):
-            if p.get('present'):registry[n['id']+'--'+p['id']]=dict(node_id=n['id'],local_id=p['id'],name=n['name']+' · '+p['name'],present=True)
+            if p.get('present'):registry[n['id']+'--'+p['id']]=dict(node_id=n['id'],local_id=p['id'],name=n['name']+' · '+p['name'],present=True,enabled=p.get('enabled',True))
     previous=read(ROOT/'inbounds.json',{})
     new=[name for name in registry if name not in previous]
     registry={**{name:dict(row,present=False) for name,row in previous.items()},**registry}

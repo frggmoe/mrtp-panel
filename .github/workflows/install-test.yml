@@ -61,6 +61,43 @@ jobs:
           finally:
               panel.mutate_user('mrtt', {'password':created['password']}, delete=True)
           PY
+      - name: Provision, pause and resume an MRTT-only subscription
+        if: matrix.os == 'ubuntu-24.04' && matrix.role == 'combined'
+        run: |
+          sudo python3 - <<'PY'
+          import json, secrets, sqlite3, time
+          from pathlib import Path
+          root = Path('/etc/wdtt')
+          sub = secrets.token_hex(8)
+          db = sqlite3.connect(root / 'panel.db', timeout=10)
+          def change(sql, *args):
+              with db:
+                  db.execute(sql, args)
+                  db.execute('UPDATE wdtt_global SET users_rev=users_rev+1 WHERE id=1')
+          def wait_links(active):
+              for _ in range(45):
+                  path = root / 'protocol-subscriptions.json'
+                  row = json.loads(path.read_text()).get(sub) if path.exists() else None
+                  if row is not None:
+                      links = [c['link'] for c in row['connections']]
+                      if not active and not links: return
+                      if active and len(links)==1 and links[0].startswith('mrtt://'): return
+                  time.sleep(2)
+              raise AssertionError('MRTT subscription state did not converge')
+          with db:
+              db.execute('INSERT INTO wdtt_users(password,sub_id,comment,max_devices) VALUES(?,?,?,?)',
+                         (secrets.token_hex(16),sub,'CI subscription',1))
+              change('INSERT INTO vpn_user_inbounds(sub_id,protocols) VALUES(?,?)',sub,json.dumps(['mrtt']))
+          try:
+              wait_links(True)
+              for paused in (2,0):
+                  change('UPDATE wdtt_users SET is_deactivated=? WHERE sub_id=?',paused,sub)
+                  wait_links(not paused)
+          finally:
+              with db:
+                  db.execute('DELETE FROM vpn_user_inbounds WHERE sub_id=?',(sub,))
+                  change('DELETE FROM wdtt_users WHERE sub_id=?',sub)
+          PY
       - name: Test transparent routing and firewall recovery
         if: matrix.os == 'ubuntu-24.04' && matrix.role == 'combined'
         run: sudo bash scripts/test-routing-linux.sh

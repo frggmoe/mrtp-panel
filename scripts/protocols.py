@@ -686,7 +686,7 @@ def profile_list():
         with sqlite3.connect(db_path,timeout=5) as db:
             for (sub_id,) in db.execute('SELECT sub_id FROM wdtt_users'):
                 selected=db.execute('SELECT protocols FROM vpn_user_inbounds WHERE sub_id=?',(sub_id,)).fetchone()
-                for name in json.loads(selected[0]) if selected else ['wdtt']:
+                for name in decode_memberships(selected[0]) if selected else ['wdtt']:
                     if name in counts: counts[name]+=1
     rows=[]
     for name,p in PROFILES.items():
@@ -776,14 +776,22 @@ def native_users():
         return [dict(row) for row in db.execute('SELECT * FROM wdtt_users')]
 
 
+def decode_memberships(raw):
+    try:
+        values=json.loads(raw)
+    except (ValueError,TypeError):
+        return []
+    return [v for v in values if isinstance(v,str)] if isinstance(values,list) else []
+
+
 def selected_protocols(master,bundle):
     with sqlite3.connect(ROOT.parent/'panel.db',timeout=5) as db:
         row=db.execute('SELECT protocols FROM vpn_user_inbounds WHERE sub_id=?',(master['sub_id'],)).fetchone()
-        if row: return json.loads(row[0])
+        if row: return decode_memberships(row[0])
         # Preserve memberships of subscriptions created by the previous release.
         selected=['wdtt']+list(bundle.get('members',{}))
-        db.execute('INSERT INTO vpn_user_inbounds(sub_id,protocols) VALUES(?,?)',(master['sub_id'],json.dumps(selected)))
-        return selected
+        db.execute('INSERT OR IGNORE INTO vpn_user_inbounds(sub_id,protocols) VALUES(?,?)',(master['sub_id'],json.dumps(selected)))
+        return decode_memberships(db.execute('SELECT protocols FROM vpn_user_inbounds WHERE sub_id=?',(master['sub_id'],)).fetchone()[0])
 
 
 def profile_update(name,data):
@@ -928,7 +936,7 @@ def sync_subscription_bundles(rows_by_profile, refreshed_profiles):
             if password in rows.get(name,{}):
                 continue
             try:
-                created=create_user(name,{'name':master['comment'] or 'Пользователь','vk_hash':master['vk_hash'],'days':0,'max_devices':master['max_devices']})
+                created=create_user(name,{'name':(master['comment'] or '').strip()[:128] or 'Пользователь','vk_hash':master['vk_hash'],'days':0,'max_devices':master['max_devices']})
                 bundle['members'][name]=created['password']
                 bundle.get('signatures',{}).pop(name,None)
                 # Persist the credential before querying its link so retries reuse it.
@@ -947,7 +955,9 @@ def sync_subscription_bundles(rows_by_profile, refreshed_profiles):
         if sub_id in native: continue
         for name,password in bundle.get('members',{}).items():
             row=rows.get(name,{}).get(password)
-            if row and row['enabled']: enabled_user(name,password,False)
+            if row and row['enabled']:
+                try: enabled_user(name,password,False)
+                except Exception as error: errors.append(sub_id+'/'+name+': '+str(error))
     changed={}
     for sub_id,master in native.items():
         bundle=bundles[sub_id]
@@ -969,7 +979,7 @@ def sync_subscription_bundles(rows_by_profile, refreshed_profiles):
                     days=min(365,max(1,int((master['expires_at']-time.time())/86400)+1)) if master['expires_at'] else 0
                     # Identity controls expiry and quota across all of its member protocols.
                     speeds=[v*8 for v in (master['max_down_mbps'],master['max_up_mbps']) if v>0]
-                    mutate_user(name,{'password':password,'name':master['comment'] or 'Пользователь','vk_hash':master['vk_hash'],'days':days,'max_devices':master['max_devices'],'total_bytes':0,'max_mbps':min(speeds) if speeds else 0},current=row)
+                    mutate_user(name,{'password':password,'name':(master['comment'] or '').strip()[:128] or 'Пользователь','vk_hash':master['vk_hash'],'days':days,'max_devices':master['max_devices'],'total_bytes':0,'max_mbps':min(speeds) if speeds else 0},current=row)
                     bundle.setdefault('signatures',{})[name]=signature
                     dirty=True
                 up+=row.get('up_bytes',0);down+=row.get('down_bytes',0)
@@ -998,7 +1008,9 @@ def sync_subscription_bundles(rows_by_profile, refreshed_profiles):
                 if db.execute('UPDATE wdtt_users SET is_deactivated=is_deactivated | 1 WHERE sub_id=? AND (is_deactivated & 1)=0',(sub_id,)).rowcount:
                     db.execute("UPDATE wdtt_global SET users_rev=users_rev+1 WHERE id=1")
             for name,password in bundle['members'].items():
-                if active_profiles.get(name): enabled_user(name,password,False)
+                if active_profiles.get(name):
+                    try: enabled_user(name,password,False)
+                    except Exception as error: errors.append(sub_id+'/'+name+': '+str(error))
             connections=[]
         if dirty:changed[sub_id]=bundle
         tag='vpn-user-'+sub_id;aliases[tag]=tags

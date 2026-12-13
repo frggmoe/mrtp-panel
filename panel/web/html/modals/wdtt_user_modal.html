@@ -12,9 +12,12 @@
     <a-tab-pane key="main" tab="Основное">
       <a-form layout="horizontal" :colon="false" :label-col="{ md: {span:8} }" :wrapper-col="{ md: {span:14} }">
         <a-form-item label="Привязанные инбаунды">
-          <a-select v-model="userForm.inbounds" mode="multiple" placeholder="Выберите инбаунды" :dropdown-class-name="themeSwitcher.currentTheme">
-            <a-select-option v-for="protocol in protocolOptions" :key="protocol.id" :value="protocol.id">[[ protocol.name ]]</a-select-option>
+          <a-select v-model="userForm.inbounds" :loading="protocolsLoading" :disabled="protocolsLoading" mode="multiple" placeholder="Выберите инбаунды" :dropdown-class-name="themeSwitcher.currentTheme">
+            <a-select-option v-for="protocol in protocolOptions" :key="protocol.id" :value="protocol.id" :disabled="protocol.enabled === false && !userForm.inbounds.includes(protocol.id)">[[ protocol.name ]][[ protocol.enabled === false ? ' (выключен)' : '' ]]</a-select-option>
           </a-select>
+          <div v-if="!protocolsLoading && !userForm.inbounds.length" class="ant-form-explain">
+            [[ protocolOptions.some(p => p.enabled !== false) ? 'Для выдачи конфигов выберите инбаунд.' : 'Нет доступных инбаундов. Добавьте или включите инбаунд.' ]]
+          </div>
         </a-form-item>
         <a-form-item v-if="hasMrtt" label="Аккаунты MRTT">
           <div v-if="userForm.sub_id" style="display:flex;gap:8px;flex-wrap:wrap">
@@ -218,7 +221,8 @@
     el: '#user-modal',
     data: {
       userModal,
-      protocolOptions: [{id:'wdtt',name:'WDTT'},{id:'qwdtt',name:'qWDTT'},{id:'wdtt-plus',name:'TARVIS (WDTT Plus)'},{id:'csqtt-2.1.9',name:'CSQTT 2.1.9'},{id:'csqtt-2.5.0',name:'CSQTT 2.5.0'},{id:'freeturn',name:'FreeTurn'},{id:'csqtt-2.5.3-community',name:'CSQTTR 2.5.3'},{id:'mrtt',name:'MRTT'}],
+      protocolOptions: [],
+      protocolsLoading: false,
       qrVisible: '',
       mrttAccounts: [],
       mrttChoice: {vk:'',max:''},
@@ -322,10 +326,27 @@
     watch: {
       async 'userModal.visible'(visible) {
         if(!visible){this.qrVisible='';return;}
-        try {const reply=await HttpUtil.get('/panel/api/protocols?all=1');if(!reply.success)throw new Error(reply.msg);this.protocolOptions=reply.obj.filter(p=>p.present).map(p=>({id:p.id,name:p.name}));}
-        catch(error){this.$message.error('Не удалось загрузить инбаунды: '+error.message);}
+        const form = this.userForm;
+        this.protocolOptions = [];
+        this.protocolsLoading = true;
+        try {
+          const reply = await HttpUtil.get('/panel/api/protocols?all=1');
+          if (form !== this.userForm || !this.userModal.visible) return;
+          if (!reply.success) throw new Error(reply.msg);
+          this.protocolOptions = (reply.obj || []).filter(p => p.present && !p.template);
+          const available = this.protocolOptions.filter(p => p.enabled !== false);
+          if (!this.userModal.isEdit && !this.userModal.isMain && !form.inbounds.length && available.length === 1) {
+            form.inbounds = [available[0].id];
+          }
+        } catch(error) {
+          if (form === this.userForm) this.$message.error('Не удалось загрузить инбаунды: '+error.message);
+        } finally {
+          if (form === this.userForm) this.protocolsLoading = false;
+        }
+        if (form !== this.userForm) return;
         try {
           const lab=await HttpUtil.get('/panel/api/mrtt-lab');
+          if(form !== this.userForm) return;
           if(lab.success){
             this.mrttAccounts=lab.obj.accounts;
             const saved=Object.assign({vk:'',max:''},(lab.obj.users||{})[this.userForm.sub_id]||{});
@@ -562,6 +583,11 @@
         });
       },
       async saveUser() {
+        if (!this.userModal.isEdit && !this.userModal.isMain &&
+            !this.protocolOptions.some(p => p.enabled !== false && this.userForm.inbounds.includes(p.id))) {
+          this.$message.error(this.protocolsLoading ? 'Загружаем инбаунды' : 'Выберите включённый инбаунд');
+          return;
+        }
         if (!this.userForm.password) {
           Vue.prototype.$message.error('Укажите пароль');
           return;

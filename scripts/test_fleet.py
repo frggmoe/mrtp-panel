@@ -22,6 +22,21 @@ class FleetTests(unittest.TestCase):
             self.assertEqual(public,dict(id='n-one',name='After',address=node['address']))
             self.assertEqual(fleet.state()['nodes'],[dict(node,name='After')])
 
+    def test_routing_failure_keeps_new_subscription_snapshot(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(fleet,'ROOT',Path(folder)):
+            node=dict(id='n-one',name='Test',status='installing')
+            fleet.node_directory(node).mkdir()
+            fleet.atomic(fleet.ROOT/'state.json',{'nodes':[node]})
+            fleet.atomic(fleet.ROOT/'inbounds.json',{'n-one--mrtt':{}})
+            snap=dict(profiles=[dict(id='mrtt',name='MRTT',present=True,enabled=False)],subscriptions={'new':{}})
+            updated=dict(rows=[{'sub_id':'new'}])
+            with patch.object(fleet,'export_users',side_effect=[dict(rows=[]),updated]), patch.object(fleet,'adopt_users'), patch.object(fleet,'remote') as remote, patch.object(fleet,'verified_snapshot',return_value=snap), patch.object(fleet,'sync_routing',side_effect=RuntimeError('routing')):
+                fleet.reconcile()
+            self.assertEqual(remote.call_args.args[1]['users'],updated)
+            self.assertEqual(fleet.read(fleet.ROOT/'snapshots.json',{}),{'n-one':snap})
+            self.assertFalse(fleet.read(fleet.ROOT/'inbounds.json',{})['n-one--mrtt']['enabled'])
+            self.assertEqual(fleet.state()['nodes'][0]['error'],'routing')
+
     def test_pairing_preserves_existing_node_users_and_adds_owner_membership(self):
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder)
