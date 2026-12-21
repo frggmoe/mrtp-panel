@@ -179,14 +179,15 @@ class InstallerCommandLine(unittest.TestCase):
 
 class LowMemoryBuild(unittest.TestCase):
     """A 1 GB VPS lost the Go compiler to the OOM killer (modernc.org/sqlite): one package at a time and a temporary swap file."""
-    def run_block(self, mem_kb, swapon_ok):
+    def run_block(self, mem_kb, swapon_ok, swap_kb=0, free_kb=6*1024*1024):
         text = INSTALLER.read_text(encoding='utf-8')
         start = text.index('cleanup_build_swap()')
-        block = text[start:text.index('if (( ! CHECK_ONLY )); then setup_build_memory', start)]
+        block = text[start:text.index('cleanup_build_memory() {', start)]
         with tempfile.TemporaryDirectory() as root:
-            Path(root, 'meminfo').write_text(f'MemTotal: {mem_kb} kB\nSwapTotal: 0 kB\n')
+            Path(root, 'meminfo').write_text(f'MemTotal: {mem_kb} kB\nSwapTotal: {swap_kb} kB\n')
             code = block.replace('/proc/meminfo', root+'/meminfo').replace('/var/cache/wdtt-build', root+'/cache')
             stubs = 'dd(){ :; }; mkswap(){ :; }; step(){ :; }; swapoff(){ echo off; }; swapon(){ return %d; }\n' % (0 if swapon_ok else 1)
+            stubs += 'df(){ printf "Filesystem 1024-blocks Used Available Capacity Mounted\\\\n/dev/root %d 100 %d 50 /\\\\n" %d %d; }\n' % (free_kb+100, free_kb, free_kb+100, free_kb)
             script = 'setup_build_memory\n[[ -z "${BUILD_SWAP:-}" || -f "$BUILD_SWAP" ]]\nprintf "%s|%s\\n" "${GOFLAGS-}" "${BUILD_SWAP:+active}"\nexit 19'
             env = dict(os.environ)
             env.pop('GOFLAGS', None)
@@ -202,8 +203,33 @@ class LowMemoryBuild(unittest.TestCase):
     def test_container_without_swapon_builds_without_swap(self):
         self.assertEqual(self.run_block(1000000, False), ['-p=1|'])
 
+    def test_existing_zram_swap_is_sufficient_and_no_disk_swap_is_created(self):
+        self.assertEqual(self.run_block(957*1024, True, swap_kb=2*1024*1024), ['-p=1|'])
+
+    def test_existing_regular_swap_is_sufficient_and_no_disk_swap_is_created(self):
+        self.assertEqual(self.run_block(957*1024, True, swap_kb=2*1024*1024), ['-p=1|'])
+
+    def test_limited_disk_keeps_install_reserve_and_skips_disk_swap(self):
+        self.assertEqual(self.run_block(1000000, True, free_kb=5*1024*1024), ['-p=1|'])
+
+    def test_disk_swap_is_sized_to_leave_physical_install_reserve(self):
+        self.assertEqual(self.run_block(957*1024, True, free_kb=6*1024*1024), ['-p=1|active'])
+
     def test_big_vps_is_untouched(self):
         self.assertEqual(self.run_block(8000000, True), ['|'])
+
+    def test_temporary_swap_is_created_only_after_preflight(self):
+        text=INSTALLER.read_text(encoding='utf-8')
+        preflight=text.index('python3 "$SOURCE_DIR/scripts/preflight.py" "$INSTALL_ROLE"')
+        setup=text.index('if (( ! CHECK_ONLY )); then setup_build_memory; fi', preflight)
+        self.assertGreater(setup,preflight)
+
+    def test_swap_cleanup_is_registered_for_success_and_signals(self):
+        text=INSTALLER.read_text(encoding='utf-8')
+        self.assertIn("trap cleanup_build_swap EXIT",text)
+        self.assertIn("trap cleanup_build_memory EXIT",text)
+        self.assertIn("trap 'exit 130' INT",text)
+        self.assertIn("trap 'exit 143' TERM",text)
 
 
 if __name__ == '__main__': unittest.main()

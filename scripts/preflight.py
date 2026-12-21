@@ -18,6 +18,26 @@ PUBLIC={'wdtt':[56000,56001,56003],'qwdtt':[56100,56102,56103],'wdtt-plus':[5620
 POOLS={'wdtt':[66,70],'qwdtt':[67,73],'wdtt-plus':[68],'csqtt-2.1.9':[69],'csqtt-2.5.0':[71],'mrtt':[75],'freeturn':[72],'csqtt-2.5.3-community':[74]}
 DNS={'dnstt','vaydns','slipstream','masterdns','cottendns','soar'}
 
+def mem_resources(meminfo=Path('/proc/meminfo')):
+    """RAM and active Swap reported by /proc/meminfo in KiB; ZRAM-backed Swap is included by SwapTotal."""
+    values={'MemTotal':0,'SwapTotal':0}
+    try:
+        for line in meminfo.read_text(errors='replace').splitlines():
+            parts=line.split()
+            if len(parts)>=2 and parts[0].rstrip(':') in values:
+                values[parts[0].rstrip(':')]=int(parts[1])
+    except (OSError,ValueError):
+        pass
+    return values['MemTotal'],values['SwapTotal']
+
+def disk_resource_error(role, disk_usage=None, rustup_exists=None):
+    has_rustup=Path('/root/.rustup').exists() if rustup_exists is None else rustup_exists
+    need=5 if role!='panel' and not has_rustup else 2
+    free=(disk_usage or shutil.disk_usage)('/').free
+    if free<need*1024**3:
+        return f'Нужно не менее {need} ГиБ свободного места'
+    return ''
+
 def protocol_pools(name):
     prefix=24 if name=='csqtt-2.5.3-community' else 16
     return [f'10.{pool}.0.0/{prefix}' for pool in POOLS.get(name,[])]
@@ -112,8 +132,8 @@ def main(role):
     if not Path('/run/systemd/system').exists():errors.append('Требуется работающий systemd')
     if not shutil.which('ss'):errors.append('Для проверки портов установите iproute2 (команда ss)')
     # The first node build downloads Rust and Go toolchains and their caches.
-    need=5 if role!='panel' and not Path('/root/.rustup').exists() else 2
-    if shutil.disk_usage('/').free<need*1024**3:errors.append(f'Нужно не менее {need} ГиБ свободного места')
+    disk_error=disk_resource_error(role)
+    if disk_error:errors.append(disk_error)
     previous=(BASE/'role').read_text().strip() if (BASE/'role').exists() else ''
     # install.sh only ever widens the role: a panel or node added to the other becomes combined.
     if previous and previous!=role and role!='combined':errors.append('На VPS уже установлено: '+previous+'. Добавить можно только недостающий компонент')

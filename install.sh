@@ -40,9 +40,10 @@ case "$REQUESTED_ROLE" in panel|node|combined) ;; *) echo "$USAGE" >&2; exit 1;;
 
 cleanup_build_swap() {
     if [[ -z "${BUILD_SWAP:-}" ]]; then return; fi
-    if (( BUILD_SWAP_ACTIVE )) && ! swapoff "$BUILD_SWAP"; then
-        printf 'Не удалось отключить используемый файл подкачки %s.\n' "$BUILD_SWAP" >&2
-        return
+    if (( BUILD_SWAP_ACTIVE )); then
+        if ! swapoff "$BUILD_SWAP"; then
+            printf 'Не удалось отключить временный файл подкачки %s.\n' "$BUILD_SWAP" >&2
+        fi
     fi
     rm -f -- "$BUILD_SWAP"
 }
@@ -53,6 +54,62 @@ setup_build_memory() {
     if (( ram >= 2500000 )); then return; fi
     export GOFLAGS="${GOFLAGS:+$GOFLAGS }-p=1" GOGC=50 GOMAXPROCS="${GOMAXPROCS:-2}" CARGO_BUILD_JOBS=1
     if (( ram + swap >= 3000000 )); then return; fi
+
+    # Try an unconfigured ZRAM device before reserving any physical disk blocks.
+    for zram in /sys/block/zram*; do
+        [[ -e "$zram/disksize" && -e "$zram/reset" ]] || continue
+        local zram_disksize
+        zram_disksize=$(cat "$zram/disksize" 2>/dev/null || true)
+        if command -v mkswap >/dev/null && command -v swapon >/dev/null && [[ -b "/dev/${zram##*/}" ]]; then
+            if [[ "$zram_disksize" == 0 || "$zram_disksize" == 0B ]]; then
+                printf '%s' $((2*1024*1024*1024)) >"$zram/disksize" 2>/dev/null || continue
+                BUILD_ZRAM_CREATED=1
+            else
+                BUILD_ZRAM_CREATED=0
+            fi
+            if mkswap "/dev/${zram##*/}" >/dev/null 2>&1 && swapon "/dev/${zram##*/}" >/dev/null 2>&1; then
+                BUILD_ZRAM_ACTIVE="/dev/${zram##*/}"
+                if (( BUILD_ZRAM_CREATED)); then
+                    step 'Временная подкачка ZRAM 2 ГиБ включена'
+                else
+                    step 'Существующий ZRAM использован как подкачка'
+                fi
+                trap cleanup_build_memory EXIT
+                trap 'exit 130' INT
+                trap 'exit 143' TERM
+                trap 'exit 129' HUP
+                return
+            fi
+            if (( BUILD_ZRAM_CREATED)); then
+                printf 1 >"$zram/reset" 2>/dev/null || true
+            fi
+            BUILD_ZRAM_CREATED=0
+        fi
+    done
+
+    # Disk Swap is the fallback only. Keep enough room for the installation itself.
+    local free_kb reserve_kb max_swap_mb swap_mb deficit_mb
+    free_kb=$(df -Pk / 2>/dev/null | awk 'NR==2{print $4}')
+    [[ "$free_kb" =~ ^[0-9]+$ ]] || free_kb=0
+    if [[ "$REQUESTED_ROLE" == panel ]]; then
+        reserve_kb=$((2 * 1024 * 1024))
+    else
+        reserve_kb=$((5 * 1024 * 1024))
+    fi
+    (( free_kb > reserve_kb )) || {
+        printf 'Недостаточно свободного места для временной подкачки; сборка продолжится с одним заданием.\n' >&2
+        return
+    }
+    deficit_mb=$(( (3000000 - ram - swap + 1023) / 1024 ))
+    (( deficit_mb > 0 )) || deficit_mb=0
+    (( deficit_mb > 2048 )) && deficit_mb=2048
+    max_swap_mb=$(( (free_kb - reserve_kb) / 1024 ))
+    (( max_swap_mb > 0 )) || return
+    (( deficit_mb > max_swap_mb )) && deficit_mb=$max_swap_mb
+    (( deficit_mb >= 512 )) || deficit_mb=512
+    (( deficit_mb <= max_swap_mb )) || return
+    swap_mb=$deficit_mb
+
     BUILD_SWAP_ACTIVE=0
     if install -d -m 700 /var/cache/wdtt-build &&
        BUILD_SWAP=$(mktemp /var/cache/wdtt-build/install-swap.XXXXXX); then
@@ -61,10 +118,10 @@ setup_build_memory() {
         trap 'exit 143' TERM
         trap 'exit 129' HUP
         # A swap file must have real blocks on disk.
-        if dd if=/dev/zero of="$BUILD_SWAP" bs=1M count=2048 status=none &&
+        if dd if=/dev/zero of="$BUILD_SWAP" bs=1M count="$swap_mb" status=none &&
            mkswap "$BUILD_SWAP" >/dev/null && swapon "$BUILD_SWAP"; then
             BUILD_SWAP_ACTIVE=1
-            step 'Временная подкачка 2 ГиБ включена'
+            step "Временная дисковая подкачка ${swap_mb} МиБ включена"
             return
         fi
         cleanup_build_swap
@@ -73,7 +130,20 @@ setup_build_memory() {
     printf 'Временная подкачка недоступна. Сборка продолжится с одним заданием.\n' >&2
 }
 
-if (( ! CHECK_ONLY )); then setup_build_memory; fi
+cleanup_build_memory() {
+    cleanup_build_swap
+    if [[ -n "${BUILD_ZRAM_ACTIVE:-}" ]]; then
+        if ! swapoff "$BUILD_ZRAM_ACTIVE"; then
+            printf 'Не удалось отключить временный ZRAM %s.\n' "$BUILD_ZRAM_ACTIVE" >&2
+        fi
+        local zram_name=${BUILD_ZRAM_ACTIVE##*/}
+        if (( ${BUILD_ZRAM_CREATED:-0} )) && [[ -e "/sys/block/$zram_name/reset" ]]; then
+            printf 1 >"/sys/block/$zram_name/reset" 2>/dev/null || true
+        fi
+        BUILD_ZRAM_ACTIVE=
+        BUILD_ZRAM_CREATED=0
+    fi
+}
 if ! command -v python3 >/dev/null || ! command -v curl >/dev/null || ! command -v ss >/dev/null; then
     apt-get update -qq
     DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3 curl ca-certificates iproute2
@@ -102,6 +172,7 @@ python3 "$SOURCE_DIR/scripts/local-install.py" choose
 python3 "$SOURCE_DIR/scripts/frontend.py" choose
 python3 "$SOURCE_DIR/scripts/preflight.py" "$INSTALL_ROLE"
 if (( CHECK_ONLY )); then exit 0; fi
+if (( ! CHECK_ONLY )); then setup_build_memory; fi
 # One line per protocol and none for an empty choice (a node deployed by the panel): an empty name broke the restart loop.
 mapfile -t SELECTED < <(python3 -c 'import json,sys; [print(p) for p in json.load(open(sys.argv[1]))["protocols"]]' "$SELECTION_DIR/install-selection.json")
 export DEBIAN_FRONTEND=noninteractive

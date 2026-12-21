@@ -1,11 +1,27 @@
 import importlib.util
 from pathlib import Path
+from types import SimpleNamespace
+import tempfile
 import unittest
 
 spec=importlib.util.spec_from_file_location('preflight',Path(__file__).with_name('preflight.py'))
 preflight=importlib.util.module_from_spec(spec);spec.loader.exec_module(preflight)
 
 class PreflightTests(unittest.TestCase):
+    def test_mem_resources_uses_proc_meminfo_and_includes_zram_swap(self):
+        with tempfile.TemporaryDirectory() as root:
+            meminfo=Path(root)/'meminfo'
+            meminfo.write_text('MemTotal:       980000 kB\nSwapTotal:      2097152 kB\n')
+            self.assertEqual(preflight.mem_resources(meminfo),(980000,2097152))
+
+    def test_disk_resource_check_keeps_physical_reserve_exact(self):
+        usage=lambda path: SimpleNamespace(free=5*1024**3)
+        self.assertEqual(preflight.disk_resource_error('panel',usage,rustup_exists=False),'')
+        self.assertEqual(preflight.disk_resource_error('combined',usage,rustup_exists=False),'')
+        low=lambda path: SimpleNamespace(free=4*1024**3)
+        self.assertEqual(preflight.disk_resource_error('combined',low,rustup_exists=False),'Нужно не менее 5 ГиБ свободного места')
+        self.assertEqual(preflight.disk_resource_error('node',low,rustup_exists=False),'Нужно не менее 5 ГиБ свободного места')
+
     def test_local_mode_does_not_require_public_web_ports(self):
         rows=[dict(protocol='tcp',port=443,address='0.0.0.0:443',managed=False,process='other-panel')]
         self.assertEqual(preflight.conflicts(rows,{},'local'),[])
