@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-const wdttGitHubRepository = "ttrroyy/wdtt-panel"
+const wdttGitHubRepository = "ZhenyaCCCC/mrtp-panel"
 
 var wdttReleaseTag = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
 var panelUpdateLock sync.Mutex

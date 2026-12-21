@@ -9,19 +9,19 @@
 Панель + нода:
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/ttrroyy/wdtt-panel/main/install.sh) combined
+bash <(curl -fsSL https://raw.githubusercontent.com/ZhenyaCCCC/mrtp-panel/main/install.sh) combined
 ```
 
 Только панель:
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/ttrroyy/wdtt-panel/main/install.sh) panel
+bash <(curl -fsSL https://raw.githubusercontent.com/ZhenyaCCCC/mrtp-panel/main/install.sh) panel
 ```
 
 Только нода:
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/ttrroyy/wdtt-panel/main/install.sh) node
+bash <(curl -fsSL https://raw.githubusercontent.com/ZhenyaCCCC/mrtp-panel/main/install.sh) node
 ```
 
 Установщик проверит совместимость и предложит выбрать инбаунды и доступ:
@@ -38,7 +38,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/ttrroyy/wdtt-panel/main/inst
 Проверка совместимости без изменений на VPS:
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/ttrroyy/wdtt-panel/main/install.sh) check combined
+bash <(curl -fsSL https://raw.githubusercontent.com/ZhenyaCCCC/mrtp-panel/main/install.sh) check combined
 ```
 
 Ответы установщика можно передать переменными окружения, тогда он не задаёт вопросов: `WDTT_PROTOCOLS` (имена через запятую), `WDTT_FRONTEND` (`nginx`, `caddy` или `local`), `WDTT_DOMAIN`, `WDTT_CERT_EMAIL`, `WDTT_DNS_ZONE`, `WDTT_DNS_NS`, `WDTT_MDTT_DOMAIN`, `WDTT_MDTT_NS` (домен MDTT для серверной привязки VK и MAX в MRTT; вопрос можно пропустить и указать домен позже в настройках инбаунда MRTT). Перед установкой проверяются A-записи домена и NS-имени: они должны указывать на IP этой VPS.
