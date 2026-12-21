@@ -19,7 +19,7 @@ import urllib.request
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-REPO = 'ZhenyaCCCC/mrtp-panel'
+REPO = 'frggmoe/mrtp-panel'
 INPUTS = ['scripts/protocol-sources.json', 'scripts/edge-sources.json', 'scripts/build-protocols.py', 'scripts/build-edges.py',
           '.github/workflows/cores.yml']
 # Built on Ubuntu 22.04, the oldest system the installer supports: its glibc is the floor.

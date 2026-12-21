@@ -22,7 +22,7 @@ if [[ ! -f "$SOURCE_DIR/scripts/protocols.py" ]]; then
         git -C "$SOURCE_DIR" reset -q --hard FETCH_HEAD
     else
         rm -rf -- "$SOURCE_DIR"
-        git clone -q --depth 1 https://github.com/ZhenyaCCCC/mrtp-panel.git "$SOURCE_DIR"
+        git clone -q --depth 1 https://github.com/frggmoe/mrtp-panel.git "$SOURCE_DIR"
     fi
     exec bash "$SOURCE_DIR/install.sh" "$@"
 fi

@@ -10,12 +10,12 @@
     "pool": 68
   },
   "csqtt-2.1.9": {
-    "repo": "ZhenyaCCCC/MRTT",
+    "repo": "frggmoe/MRTT",
     "revision": "446293aa2e873ac5323ef6fd2316d9b81d966c11",
     "pool": 69
   },
   "csqtt-2.5.0": {
-    "repo": "ZhenyaCCCC/MRTT",
+    "repo": "frggmoe/MRTT",
     "revision": "2066156119a5afe7d63e104aefdc8e0849999d03",
     "pool": 71
   },
@@ -25,7 +25,7 @@
     "pool": 72
   },
   "mrtt": {
-    "repo": "ZhenyaCCCC/MRTT",
+    "repo": "frggmoe/MRTT",
     "revision": "d2ef98a58176d2ea0999d3d994b49a43613f7ece",
     "pool": 75
   },
@@ -46,7 +46,7 @@
     }
   },
   "mdtt": {
-    "repo": "ZhenyaCCCC/MRTT",
+    "repo": "frggmoe/MRTT",
     "revision": "d2ef98a58176d2ea0999d3d994b49a43613f7ece",
     "pool": 75
   }
