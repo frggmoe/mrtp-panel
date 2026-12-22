@@ -148,10 +148,22 @@ def info():
         if s.get('mode') in ('nginx','caddy'):print('HTTPS-адрес ноды: https://'+s['domain'])
         return
     import sqlite3
-    with sqlite3.connect(BASE/'panel.db') as db:port,path,sub=db.execute('SELECT port,web_base_path,sub_path FROM panel_config WHERE id=1').fetchone()
-    if s.get('mode') in ('nginx','caddy'):print('Панель: https://'+s['domain']+path+'\nПодписки: HTTPS на 443, отдельный случайный путь.')
-    else:print('Панель: http://127.0.0.1:'+str(port)+path+'\nSSH-туннель: ssh -L '+str(port)+':127.0.0.1:'+str(port)+' root@<IP-VPS>\nЛокальный режим: конфиги копируются вручную; подписка доступна через SSH.')
-    print('Логин и пароль: /etc/wdtt/install-credentials. Пути сохраняются при переустановке.')
+    with sqlite3.connect(BASE/'panel.db') as db:port,path,username=db.execute('SELECT port,web_base_path,username FROM panel_config WHERE id=1').fetchone()
+    panel_url='https://'+s['domain']+path if s.get('mode') in ('nginx','caddy') else 'http://127.0.0.1:'+str(port)+path
+    credentials=BASE/'install-credentials'
+    if credentials.exists():
+        lines=credentials.read_text().splitlines()
+        if len(lines)<2:raise ValueError('Файл с логином и паролем панели имеет некорректный формат: '+str(credentials))
+        username,password=lines[:2]
+        credentials_message='Логин и пароль сохранены в файле: '+str(credentials)
+    else:
+        password='не сохранён — задайте новый через wdtt-panel-credentials'
+        credentials_message='Файл с первоначальным паролем не найден: '+str(credentials)
+    color='\033[32m' if sys.stdout.isatty() else ''
+    reset='\033[0m' if color else ''
+    print(color+'=============WDTT-PANEL========================\n'+panel_url+'\n'+username+'\n'+password+'\n===============================================\n'+credentials_message+reset)
+    if s.get('mode') not in ('nginx','caddy'):
+        print('SSH-туннель: ssh -L '+str(port)+':127.0.0.1:'+str(port)+' root@<IP-VPS>\nЛокальный режим: конфиги копируются вручную; подписка доступна через SSH.')
 
 def role():
     """What this VPS runs. Installs from before /etc/wdtt/role (2026-11-12) are told by their files: the panel's

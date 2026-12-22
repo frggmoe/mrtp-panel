@@ -99,6 +99,21 @@ class Status(unittest.TestCase):
         self.assertEqual(s['panel_url'], 'https://panel.example.org/Abcdefghijklmnopq/')
         self.assertEqual(s['protocols'], [])
 
+    def test_info_displays_panel_credentials_in_a_green_terminal_block(self):
+        self.install('panel', 'nginx', 'panel.example.org')
+
+        class TerminalBuffer(io.StringIO):
+            def isatty(self):
+                return True
+
+        with patch('sys.stdout', new_callable=TerminalBuffer) as out:
+            frontend.info()
+        output = out.getvalue()
+        self.assertIn('\033[32m=============WDTT-PANEL', output)
+        self.assertIn('https://panel.example.org/Abcdefghijklmnopq/\nadmin\nsecret\n', output)
+        self.assertIn('Логин и пароль сохранены в файле: '+str(self.base/'install-credentials'), output)
+        self.assertTrue(output.endswith('\033[0m\n'))
+
     def test_install_from_before_the_role_file_is_found(self):
         self.install('combined')
         (self.base/'role').unlink()
