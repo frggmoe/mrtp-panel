@@ -6,5 +6,5 @@
   "cottendns": {"repo":"TaJirax/cottenDNS", "revision":"ac8e86ed83a5006ab320468daaebe759d9574da6", "package":"./cmd/server"},
   "soar": {"repo":"getlantern/soar", "revision":"2a113bf20907a305c6bfb4b0f49141a88a10b5ce", "version":"v0.2.6", "package":"adapter"},
   "openflux": {"repo":"p1neappleXpress/OpenFlux", "revision":"f492a1a33b7581ad8f88118f97e0b866adda3cdc", "package":"."},
-  "olcrtc": {"repo":"ghostlane-project/olcrtc", "revision":"00189effcb03c7a3ca1f5a8d0dc46b8f64283b7e", "version":"v0.17.0", "package":"./cmd/olcrtc"}
+  "olcrtc": {"repo":"ghostlane-project/olcrtc", "revision":"ff6a3511d89898098df9f4ca93edcefe468193e9", "version":"v0.19.0", "package":"./cmd/olcrtc"}
 }
