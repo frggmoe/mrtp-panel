@@ -11,26 +11,26 @@ import (
 func TestMRTTAssignStableAndOverrides(t *testing.T) {
 	providers := map[string]string{"vk-1": "vk", "vk-2": "vk", "max-1": "max", "max-2": "max"}
 	pool := []string{"vk-1", "vk-2", "max-1"}
-	cfg := mrttLabConfig{Users: map[string]map[string]string{"b": {"max": "max-2", "vk": "-"}}}
-	assign := func(sub string, pool []string) map[string]string {
+	cfg := mrttLabConfig{Users: map[string]map[string]mrttAccountSelection{"b": {"max": {"max-2"}, "vk": {"-"}}}}
+	assign := func(sub string, pool []string) map[string][]string {
 		return mrttAssignInbound([]string{sub}, pool, cfg, providers)[sub]
 	}
 	a := assign("a", pool)
-	if a["vk"] == "" || a["max"] != "max-1" {
+	if len(a["vk"]) != 1 || fmt.Sprint(a["max"]) != "[max-1]" {
 		t.Fatal(a)
 	}
 	// Adding an account moves only subscriptions that now prefer it.
 	providers["vk-3"] = "vk"
-	if again := assign("a", append(pool, "vk-3")); again["vk"] != a["vk"] && again["vk"] != "vk-3" {
+	if again := assign("a", append(pool, "vk-3")); fmt.Sprint(again["vk"]) != fmt.Sprint(a["vk"]) && fmt.Sprint(again["vk"]) != "[vk-3]" {
 		t.Fatal("assignment moved to an old account", a, again)
 	}
 	b := assign("b", pool)
-	if _, ok := b["vk"]; ok || b["max"] != "max-2" {
+	if _, ok := b["vk"]; ok || fmt.Sprint(b["max"]) != "[max-2]" {
 		t.Fatal("override ignored", b)
 	}
 	// A choice of the wrong service falls back to the pool.
-	cfg.Users["c"] = map[string]string{"vk": "max-1"}
-	if c := assign("c", pool); c["vk"] == "max-1" || c["vk"] == "" {
+	cfg.Users["c"] = map[string]mrttAccountSelection{"vk": {"max-1"}}
+	if c := assign("c", pool); fmt.Sprint(c["vk"]) == "[max-1]" || len(c["vk"]) == 0 {
 		t.Fatal(c)
 	}
 }
@@ -52,7 +52,6 @@ func TestMRTTRecordProvider(t *testing.T) {
 		t.Fatal("short token accepted")
 	}
 }
-
 
 func TestVKTokenFromPastedAddress(t *testing.T) {
 	token := "vk1.a.AbCdEfGhIjKlMnOpQrStUvWxYz0123456789"
@@ -93,4 +92,3 @@ func TestVKTokenIsCheckedByItsCallToken(t *testing.T) {
 		t.Fatal("a refused token was accepted")
 	}
 }
-

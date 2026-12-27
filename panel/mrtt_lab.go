@@ -22,6 +22,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -96,9 +97,33 @@ type mrttInboundLab struct {
 	Provider string   `json:"provider"`
 }
 
+type mrttAccountSelection []string
+
+func (s *mrttAccountSelection) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		*s = nil
+		return nil
+	}
+	var one string
+	if err := json.Unmarshal(data, &one); err == nil {
+		if one == "" {
+			*s = nil
+		} else {
+			*s = mrttAccountSelection{one}
+		}
+		return nil
+	}
+	var many []string
+	if err := json.Unmarshal(data, &many); err != nil {
+		return err
+	}
+	*s = mrttAccountSelection(many)
+	return nil
+}
+
 type mrttLabConfig struct {
-	Inbounds map[string]mrttInboundLab   `json:"inbounds"`
-	Users    map[string]map[string]string `json:"users"`
+	Inbounds map[string]mrttInboundLab                  `json:"inbounds"`
+	Users    map[string]map[string]mrttAccountSelection `json:"users"`
 	// The VK account the call creator in Settings works through.
 	Creator string `json:"creator,omitempty"`
 }
@@ -266,7 +291,7 @@ func mrttLabLoad() mrttLabConfig {
 		cfg.Inbounds = map[string]mrttInboundLab{}
 	}
 	if cfg.Users == nil {
-		cfg.Users = map[string]map[string]string{}
+		cfg.Users = map[string]map[string]mrttAccountSelection{}
 	}
 	return cfg
 }
@@ -356,10 +381,10 @@ func mrttPool(key string, cfg mrttLabConfig, providers map[string]string) []stri
 // Accounts of every subscription on an inbound: the user's choice ("-" none, "" automatic), the rest spread
 // evenly over the pool. Rendezvous order with a load cap: the counts differ by at most one, and a new
 // subscription moves at most a few others.
-func mrttAssignInbound(subs []string, pool []string, cfg mrttLabConfig, providers map[string]string) map[string]map[string]string {
-	result := map[string]map[string]string{}
+func mrttAssignInbound(subs []string, pool []string, cfg mrttLabConfig, providers map[string]string) map[string]map[string][]string {
+	result := map[string]map[string][]string{}
 	for _, sub := range subs {
-		result[sub] = map[string]string{}
+		result[sub] = map[string][]string{}
 	}
 	for _, provider := range []string{"vk", "max"} {
 		load := map[string]int{}
@@ -377,12 +402,25 @@ func mrttAssignInbound(subs []string, pool []string, cfg mrttLabConfig, provider
 		for _, sub := range subs {
 			choice := cfg.Users[sub][provider]
 			switch {
-			case choice == "-":
-			case choice != "" && providers[choice] == provider:
-				result[sub][provider] = choice
-				if _, inPool := load[choice]; inPool {
-					load[choice]++
-					explicit++
+			case len(choice) == 1 && choice[0] == "-":
+			case len(choice) > 0:
+				valid := true
+				for _, id := range choice {
+					if providers[id] != provider {
+						valid = false
+						break
+					}
+				}
+				if valid {
+					result[sub][provider] = append([]string(nil), choice...)
+					for _, id := range choice {
+						if _, inPool := load[id]; inPool {
+							load[id]++
+							explicit++
+						}
+					}
+				} else {
+					auto = append(auto, sub)
 				}
 			default:
 				auto = append(auto, sub)
@@ -402,7 +440,7 @@ func mrttAssignInbound(subs []string, pool []string, cfg mrttLabConfig, provider
 			sort.Slice(ranked, func(i, j int) bool { return score(ranked[i]) > score(ranked[j]) })
 			for _, id := range ranked {
 				if load[id] < limit {
-					result[sub][provider] = id
+					result[sub][provider] = []string{id}
 					load[id]++
 					break
 				}
@@ -418,11 +456,11 @@ func mrttAssignInbound(subs []string, pool []string, cfg mrttLabConfig, provider
 }
 
 type mrttLabPayload struct {
-	Op       string                       `json:"op"`
-	Protocol string                       `json:"protocol"`
-	Accounts map[string]mrttPushAccount   `json:"accounts"`
-	Users    map[string]map[string]string `json:"users"`
-	Provider string                       `json:"provider"`
+	Op       string                         `json:"op"`
+	Protocol string                         `json:"protocol"`
+	Accounts map[string]mrttPushAccount     `json:"accounts"`
+	Users    map[string]map[string][]string `json:"users"`
+	Provider string                         `json:"provider"`
 }
 
 type mrttPushAccount struct {
@@ -450,11 +488,13 @@ func mrttLabPayloads() (map[string]mrttLabPayload, map[string]mrttInbound, error
 	inbounds := map[string]mrttInbound{}
 	for _, inbound := range mrttInbounds() {
 		lab := cfg.Inbounds[inbound.Key]
-		p := mrttLabPayload{Op: "mrtt-lab", Protocol: "mrtt", Accounts: map[string]mrttPushAccount{}, Users: map[string]map[string]string{}, Provider: lab.Provider}
+		p := mrttLabPayload{Op: "mrtt-lab", Protocol: "mrtt", Accounts: map[string]mrttPushAccount{}, Users: map[string]map[string][]string{}, Provider: lab.Provider}
 		for sub, assigned := range mrttAssignInbound(members[inbound.Key], mrttPool(inbound.Key, cfg, providers), cfg, providers) {
 			p.Users[sub] = assigned
-			for provider, id := range assigned {
-				p.Accounts[id] = mrttPushAccount{Provider: provider, Record: records[id]}
+			for provider, ids := range assigned {
+				for _, id := range ids {
+					p.Accounts[id] = mrttPushAccount{Provider: provider, Record: records[id]}
+				}
 			}
 		}
 		payloads[inbound.Key] = p
@@ -649,17 +689,17 @@ func (a *App) handleMRTTLab(w http.ResponseWriter, r *http.Request) {
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 256<<10)
 	var in struct {
-		Op       string          `json:"op"`
-		ID       string          `json:"id"`
-		Label    string          `json:"label"`
-		Record   json.RawMessage `json:"record"`
-		Key      string          `json:"key"`
-		Accounts []string        `json:"accounts"`
-		Provider string          `json:"provider"`
-		SubID    string          `json:"sub_id"`
-		VK       string          `json:"vk"`
-		MAX      string          `json:"max"`
-		Text     string          `json:"text"`
+		Op       string               `json:"op"`
+		ID       string               `json:"id"`
+		Label    string               `json:"label"`
+		Record   json.RawMessage      `json:"record"`
+		Key      string               `json:"key"`
+		Accounts []string             `json:"accounts"`
+		Provider string               `json:"provider"`
+		SubID    string               `json:"sub_id"`
+		VK       mrttAccountSelection `json:"vk"`
+		MAX      mrttAccountSelection `json:"max"`
+		Text     string               `json:"text"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		jsonError(w, "Некорректный запрос", http.StatusBadRequest)
@@ -731,8 +771,9 @@ func (a *App) handleMRTTLab(w http.ResponseWriter, r *http.Request) {
 				cfg.Creator = ""
 			}
 			for sub, choice := range cfg.Users {
-				for provider, id := range choice {
-					if id == in.ID {
+				for provider, ids := range choice {
+					choice[provider] = mrttAccountSelection(mrttWithout(ids, in.ID))
+					if len(choice[provider]) == 0 {
 						delete(choice, provider)
 					}
 				}
@@ -831,7 +872,7 @@ func mrttLabSetInbound(key string, accounts []string, provider string) error {
 	return mrttLabStore(cfg)
 }
 
-func mrttLabSetUser(sub, vk, max string) error {
+func mrttLabSetUser(sub string, vk, max mrttAccountSelection) error {
 	if sub == "" || len(sub) > 64 {
 		return errors.New("не указана подписка")
 	}
@@ -843,15 +884,28 @@ func mrttLabSetUser(sub, vk, max string) error {
 	if err != nil {
 		return err
 	}
-	choice := map[string]string{}
-	for provider, id := range map[string]string{"vk": vk, "max": max} {
-		if id == "" {
+	choice := map[string]mrttAccountSelection{}
+	for provider, ids := range map[string]mrttAccountSelection{"vk": vk, "max": max} {
+		if len(ids) == 0 {
 			continue
 		}
-		if id != "-" && providers[id] != provider {
-			return fmt.Errorf("аккаунт %s не найден среди аккаунтов %s", id, strings.ToUpper(provider))
+		clean := mrttAccountSelection{}
+		for _, id := range ids {
+			if id == "-" {
+				if len(ids) != 1 {
+					return errors.New("вариант «Не использовать» нельзя совмещать с аккаунтом")
+				}
+				clean = mrttAccountSelection{"-"}
+				continue
+			}
+			if providers[id] != provider {
+				return fmt.Errorf("аккаунт %s не найден среди аккаунтов %s", id, strings.ToUpper(provider))
+			}
+			if !slices.Contains(clean, id) {
+				clean = append(clean, id)
+			}
 		}
-		choice[provider] = id
+		choice[provider] = clean
 	}
 	cfg := mrttLabLoad()
 	if len(choice) == 0 {
@@ -881,14 +935,14 @@ func (a *App) mrttLabState(w http.ResponseWriter) {
 	usage := map[string]int{}
 	type inboundRow struct {
 		mrttInbound
-		Accounts []string            `json:"accounts"`
-		Provider string              `json:"provider"`
-		Users    []map[string]string `json:"users"`
+		Accounts []string         `json:"accounts"`
+		Provider string           `json:"provider"`
+		Users    []map[string]any `json:"users"`
 	}
 	inbounds := []inboundRow{}
 	for _, inbound := range mrttInbounds() {
 		lab := cfg.Inbounds[inbound.Key]
-		row := inboundRow{mrttInbound: inbound, Accounts: mrttPool(inbound.Key, cfg, providers), Provider: lab.Provider, Users: []map[string]string{}}
+		row := inboundRow{mrttInbound: inbound, Accounts: mrttPool(inbound.Key, cfg, providers), Provider: lab.Provider, Users: []map[string]any{}}
 		if row.Accounts == nil {
 			row.Accounts = []string{}
 		}
@@ -897,10 +951,12 @@ func (a *App) mrttLabState(w http.ResponseWriter) {
 		assignments := mrttAssignInbound(subs, row.Accounts, cfg, providers)
 		for _, sub := range subs {
 			assigned := assignments[sub]
-			for _, id := range assigned {
-				usage[id]++
+			for _, ids := range assigned {
+				for _, id := range ids {
+					usage[id]++
+				}
 			}
-			row.Users = append(row.Users, map[string]string{"sub_id": sub, "name": names[sub], "vk": assigned["vk"], "max": assigned["max"]})
+			row.Users = append(row.Users, map[string]any{"sub_id": sub, "name": names[sub], "vk": assigned["vk"], "max": assigned["max"]})
 		}
 		inbounds = append(inbounds, row)
 	}

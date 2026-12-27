@@ -1,4 +1,4 @@
-"""MRTT 2.6 under the panel: server binding of VK/MAX accounts from the account lab, MDTT and config links."""
+"""MRTT 2.7 under the panel: server binding of VK/MAX accounts from the account lab, MDTT and config links."""
 import base64
 import hashlib
 import json
@@ -167,9 +167,14 @@ def server_access(provider):
 
 
 def user_accounts(sub_id, settings):
-    """Accounts the panel assigned to this subscription: provider -> lab ID."""
+    """Accounts the panel assigned to this subscription: provider -> list of lab IDs."""
     entry = settings.get('users', {}).get(sub_id, {})
-    return {provider: entry[provider] for provider in ('vk', 'max') if ACCOUNT_ID.fullmatch(str(entry.get(provider, '')))}
+    result={}
+    for provider in ('vk', 'max'):
+        value=entry.get(provider, [])
+        values=[value] if isinstance(value,str) else value if isinstance(value,list) else []
+        result[provider]=[item for item in values if ACCOUNT_ID.fullmatch(str(item))]
+    return {provider: values for provider,values in result.items() if values}
 
 
 def link_provider(accounts, preferred):
@@ -233,7 +238,10 @@ def apply_lab(data):
         if not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', sub_id) or not isinstance(entry, dict):
             raise ValueError('Некорректная подписка')
         for key, value in entry.items():
-            if key not in ('vk', 'max') or value not in accounts or accounts[value]['provider'] != key:
+            if key not in ('vk', 'max'):
+                raise ValueError('Подписке назначен неизвестный провайдер')
+            values=[value] if isinstance(value,str) else value if isinstance(value,list) else []
+            if any(not isinstance(item,str) or item not in accounts or accounts[item]['provider'] != key for item in values):
                 raise ValueError('Подписке назначен неизвестный аккаунт')
     with R['locked']():
         prepare()
@@ -275,7 +283,7 @@ def sync_grants(bundles, rows):
         password = bundle.get('members', {}).get('mrtt')
         if not password or password not in live:
             continue
-        accounts = sorted(value for value in user_accounts(sub_id, settings).values() if value in known)
+        accounts = sorted({value for values in user_accounts(sub_id, settings).values() for value in values if value in known})
         signature = hashlib.sha256(json.dumps([accounts, peer]).encode()).hexdigest()
         previous = issued.get(password, {})
         if previous.get('signature') == signature and (not accounts or now-previous.get('at', 0) < GRANT_REFRESH):

@@ -112,13 +112,13 @@ class ProtocolTests(unittest.TestCase):
         with patch.object(p,'BIN',Path(self.temp.name)/'bin'):
             calls,store=self.lab_store()
             with patch.object(p.mrtt,'store',side_effect=store):
-                p.mrtt.apply_lab({'accounts':{'vk-1':{'provider':'vk','record':vk}},'users':{'sub':{'vk':'vk-1'}},'provider':'vk'})
+                p.mrtt.apply_lab({'accounts':{'vk-1':{'provider':'vk','record':vk}},'users':{'sub':{'vk':['vk-1']}},'provider':'vk'})
                 self.present={'vk-1':'vk'};calls.clear()
                 p.mrtt.apply_lab({'accounts':{'vk-1':{'provider':'vk','record':vk}},'users':{'sub':{'vk':'vk-1'}},'provider':'vk'})
                 self.assertEqual([c[0][0] for c in calls],['--provider-list'])
                 with self.assertRaisesRegex(ValueError,'неизвестный аккаунт'):
                     p.mrtt.apply_lab({'accounts':{},'users':{'sub':{'vk':'vk-1'}}})
-        self.assertEqual(p.mrtt.user_accounts('sub',p.mrtt.lab()),{'vk':'vk-1'})
+        self.assertEqual(p.mrtt.user_accounts('sub',p.mrtt.lab()),{'vk':['vk-1']})
 
     def test_mrtt_lab_first_import_and_removal(self):
         self.present={'old':'max'}
@@ -133,7 +133,7 @@ class ProtocolTests(unittest.TestCase):
 
     def test_mrtt_grants_follow_the_subscription_accounts(self):
         p.mrtt.folder().mkdir(parents=True)
-        p.atomic(p.mrtt.folder()/'lab.json',{'accounts':{'vk-1':'vk','max-1':'max'},'users':{'sub':{'vk':'vk-1','max':'max-1'}},'provider':''})
+        p.atomic(p.mrtt.folder()/'lab.json',{'accounts':{'vk-1':'vk','vk-2':'vk','max-1':'max'},'users':{'sub':{'vk':['vk-1','vk-2'],'max':['max-1']}},'provider':''})
         issued=[]
         with patch.object(p,'BIN',Path(self.temp.name)/'bin'), patch.object(p,'protocol_config',return_value={'host':'vpn.example'}), \
              patch.object(p.mrtt,'store',side_effect=lambda *a,input=None:issued.append(json.loads(input))):
@@ -144,7 +144,7 @@ class ProtocolTests(unittest.TestCase):
             p.mrtt.sync_grants(bundles,rows)
         self.assertEqual(len(issued),2)
         mine=next(x for x in issued if x['password']=='pw')
-        self.assertEqual((mine['accounts'],mine['peer'],mine['days']),(['max-1','vk-1'],'vpn.example:56800',365))
+        self.assertEqual((mine['accounts'],mine['peer'],mine['days']),(['max-1','vk-1','vk-2'],'vpn.example:56800',365))
         self.assertEqual(next(x for x in issued if x['password']=='pw2')['accounts'],[])
 
     def test_mrtt_settings_validate_the_mdtt_domain(self):

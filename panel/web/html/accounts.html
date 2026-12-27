@@ -75,11 +75,11 @@
      <tr v-for="u in ib.users" :key="u.sub_id">
       <td>[[ u.name || u.sub_id ]]</td>
       <td v-for="p in ['vk','max']" :key="p">
-       <a-select size="small" style="min-width:180px" :value="choice(u.sub_id,p)" @change="v=>setUser(u.sub_id,p,v)">
-        <a-select-option value="">Авто[[ autoLabel(u[p]) ]]</a-select-option>
+       <a-select mode="multiple" size="small" style="min-width:220px" :value="choice(u.sub_id,p)" @change="v=>setUser(u.sub_id,p,v)">
         <a-select-option value="-">Не использовать</a-select-option>
         <a-select-option v-for="acc in accounts.filter(a=>a.provider===p)" :key="acc.id" :value="acc.id">[[ acc.label || acc.id ]]</a-select-option>
        </a-select>
+       <div class="fleet-muted" v-if="choice(u.sub_id,p).length===0">Авто[[ autoLabel(u[p]) ]]</div>
       </td>
      </tr>
     </table>
@@ -169,9 +169,9 @@ const app=new Vue({el:'#app',delimiters:['[[',']]'],data:{themeSwitcher,basePath
  async post(body,done){try{this.apply(await fleetRequest('mrtt-lab',body));if(done)this.$message.success(done);return true}catch(e){this.$message.error(e.message);return false}},
  async sync(){this.syncing=true;await this.post({op:'sync'},'Аккаунты применены на всех инбаундах MRTT');this.syncing=false},
  nextID(prefix){let i=1;while(this.accounts.some(a=>a.id===prefix+'-'+i))i++;return prefix+'-'+i},
- choice(sub,p){return ((this.users[sub]||{})[p])||''},
- autoLabel(id){if(!id)return ' (нет)';const acc=this.accounts.find(a=>a.id===id);return ' ('+(acc&&acc.label||id)+')'},
- setUser(sub,p,value){const current=Object.assign({vk:'',max:''},this.users[sub]||{});current[p]=value;this.post({op:'user',sub_id:sub,vk:current.vk,max:current.max},'Назначение сохранено')},
+ choice(sub,p){const value=((this.users[sub]||{})[p]);return Array.isArray(value)?value:(value?[value]:[])},
+ autoLabel(ids){if(!ids||!ids.length)return ' (нет)';return ' ('+ids.map(id=>{const acc=this.accounts.find(a=>a.id===id);return acc&&acc.label||id}).join(', ')+')'},
+ setUser(sub,p,value){const current=Object.assign({vk:[],max:[]},this.users[sub]||{});current[p]=value.includes('-')?['-']:value.filter(id=>id!=='');this.post({op:'user',sub_id:sub,vk:current.vk,max:current.max},'Назначение сохранено')},
  rename(acc){this.renameForm={visible:true,id:acc.id,label:acc.label||'',provider:acc.provider}},
  async saveRename(){if(await this.post({op:'rename',id:this.renameForm.id,label:this.renameForm.label},'Название сохранено'))this.renameForm.visible=false},
  async refresh(){await this.load();if(!this.error)this.$message.success('Список обновлён')},

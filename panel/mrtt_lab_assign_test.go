@@ -1,7 +1,9 @@
 package panel
 
 import (
+	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -15,19 +17,18 @@ func TestMRTTAssignEvenOverAccounts(t *testing.T) {
 	got := mrttAssignInbound(subs, pool, mrttLabConfig{}, providers)
 	load := map[string]int{}
 	for _, sub := range subs {
-		if got[sub]["max"] == "" || got[sub]["vk"] != "vk-1" {
+		if len(got[sub]["max"]) != 1 || len(got[sub]["vk"]) != 1 || got[sub]["vk"][0] != "vk-1" {
 			t.Fatal("subscription left without an account", sub, got[sub])
 		}
-		load[got[sub]["max"]]++
+		load[got[sub]["max"][0]]++
 	}
 	if load["max-1"] < 3 || load["max-2"] < 3 || load["max-3"] < 3 {
 		t.Fatal("uneven", load)
 	}
-	// One more subscription moves at most a few of the others.
 	more := mrttAssignInbound(append(subs, "sub-new"), pool, mrttLabConfig{}, providers)
 	moved := 0
 	for _, sub := range subs {
-		if more[sub]["max"] != got[sub]["max"] {
+		if fmt.Sprint(more[sub]["max"]) != fmt.Sprint(got[sub]["max"]) {
 			moved++
 		}
 	}
@@ -38,16 +39,55 @@ func TestMRTTAssignEvenOverAccounts(t *testing.T) {
 
 func TestMRTTAssignChoicesCountTowardsTheLoad(t *testing.T) {
 	providers := map[string]string{"max-1": "max", "max-2": "max"}
-	cfg := mrttLabConfig{Users: map[string]map[string]string{"a": {"max": "max-1"}, "b": {"max": "max-1"}, "c": {"max": "-"}}}
+	cfg := mrttLabConfig{Users: map[string]map[string]mrttAccountSelection{
+		"a": {"max": {"max-1"}},
+		"b": {"max": {"max-1"}},
+		"c": {"max": {"-"}},
+	}}
 	got := mrttAssignInbound([]string{"a", "b", "c", "d", "e"}, []string{"max-1", "max-2"}, cfg, providers)
-	if got["a"]["max"] != "max-1" || got["b"]["max"] != "max-1" {
+	if fmt.Sprint(got["a"]["max"]) != "[max-1]" || fmt.Sprint(got["b"]["max"]) != "[max-1]" {
 		t.Fatal("choice ignored", got)
 	}
 	if _, ok := got["c"]; ok {
 		t.Fatal("opted-out subscription got an account", got["c"])
 	}
-	if got["d"]["max"] != "max-2" || got["e"]["max"] != "max-2" {
+	if fmt.Sprint(got["d"]["max"]) != "[max-2]" || fmt.Sprint(got["e"]["max"]) != "[max-2]" {
 		t.Fatal("automatic subscriptions not sent to the free account", got)
+	}
+}
+
+func TestMRTTAssignSeveralExplicitAccountsOfOneProvider(t *testing.T) {
+	providers := map[string]string{"vk-1": "vk", "vk-2": "vk", "vk-3": "vk"}
+	cfg := mrttLabConfig{Users: map[string]map[string]mrttAccountSelection{
+		"a": {"vk": {"vk-1", "vk-2"}},
+		"b": {"vk": {"-"}},
+	}}
+	got := mrttAssignInbound([]string{"a", "b", "c"}, []string{"vk-1", "vk-2", "vk-3"}, cfg, providers)
+	if fmt.Sprint(got["a"]["vk"]) != "[vk-1 vk-2]" {
+		t.Fatal("explicit account list ignored", got["a"])
+	}
+	if _, ok := got["b"]; ok {
+		t.Fatal("opted-out subscription got an account", got["b"])
+	}
+	if got["c"]["vk"][0] == "" {
+		t.Fatal("automatic subscription left without an account", got["c"])
+	}
+}
+
+func TestMRTTAccountSelectionAcceptsOldAndNewJSON(t *testing.T) {
+	var cfg mrttLabConfig
+	if err := json.Unmarshal([]byte(`{"users":{"sub":{"vk":"vk-1","max":["max-1","max-2"]}}}`), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(cfg.Users["sub"]["vk"]) != "[vk-1]" || fmt.Sprint(cfg.Users["sub"]["max"]) != "[max-1 max-2]" {
+		t.Fatal("selection JSON not decoded", cfg.Users)
+	}
+	encoded, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(encoded), `"vk":["vk-1"]`) || !strings.Contains(string(encoded), `"max":["max-1","max-2"]`) {
+		t.Fatal("selection JSON not normalized", string(encoded))
 	}
 }
 
