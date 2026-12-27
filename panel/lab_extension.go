@@ -14,7 +14,7 @@ import (
 )
 
 // The account lab's sign-in extension: the panel hands out a copy bound to its own address,
-// so the real VK and MAX windows it opens give the account to this panel and to no other site.
+// so the real VK, MAX and OK windows it opens give the account to this panel and to no other site.
 
 //go:embed web/extension/*
 var labExtensionFS embed.FS

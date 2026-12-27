@@ -1,6 +1,6 @@
 package panel
 
-// Account lab: VK and MAX accounts of the panel, applied to MRTT inbounds (local and on nodes) for server binding.
+// Account lab: VK, MAX and OK accounts of the panel, applied to MRTT inbounds (local and on nodes) for server binding.
 
 import (
 	"bytes"

@@ -63,7 +63,7 @@ def choose():
     if 'mrtt' in selected and not mdtt and 'WDTT_MDTT_DOMAIN' not in os.environ:
         # Optional: without a terminal the domain is set later in the MRTT inbound settings.
         try:
-            mdtt=ask('Домен MDTT для серверной привязки VK/MAX в MRTT (пусто — указать позже в настройках инбаунда)')
+            mdtt=ask('Домен MDTT для серверной привязки VK/MAX/OK в MRTT (пусто — указать позже в настройках инбаунда)')
             if mdtt and not mdtt_ns:mdtt_ns=ask('NS-имя, A-запись которого указывает на VPS')
         except ValueError:mdtt=''
     result=dict(protocols=selected,dns_zone=zone,dns_ns=ns,mdtt_domain=mdtt,mdtt_ns=mdtt_ns if mdtt else '',fresh=not (BASE/'panel.db').exists())

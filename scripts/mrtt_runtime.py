@@ -1,4 +1,4 @@
-"""MRTT 2.7 under the panel: server binding of VK/MAX accounts from the account lab, MDTT and config links."""
+"""MRTT 2.7 under the panel: server binding of VK/MAX/OK accounts from the account lab, MDTT and config links."""
 import base64
 import hashlib
 import json
