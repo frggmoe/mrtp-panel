@@ -2,7 +2,7 @@
 <style>
  .lab-icon{display:inline-flex;width:22px;height:22px;vertical-align:middle}
  .lab-icon svg{width:100%;height:100%}
- .lab-icon.vk{color:#0077ff}.lab-icon.max{color:#6b4eff}
+ .lab-icon.vk{color:#0077ff}.lab-icon.max{color:#6b4eff}.lab-icon.ok{color:#ff6900}
  .lab-row-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
  .lab-users{width:100%;border-collapse:collapse;margin-top:12px}
  .lab-users td,.lab-users th{padding:6px 8px;border-top:1px solid rgba(128,128,128,.2);text-align:left;vertical-align:middle}
@@ -30,20 +30,21 @@
   <a-card title="Лаборатория аккаунтов">
    <a-tooltip slot="extra" title="Обновить список" :overlay-class-name="themeSwitcher.currentTheme"><a-button icon="sync" :loading="loading" @click="refresh" aria-label="Обновить список"></a-button></a-tooltip>
    <a-alert v-if="error" :message="error" type="error" show-icon style="margin-bottom:16px"></a-alert>
-   <p class="fleet-muted">Аккаунты VK и MAX для серверной привязки MRTT: VPS сама получает TURN через назначенный аккаунт, а приложение MRTT берёт его по ссылке профиля. Чтобы приложение включило привязку, у инбаунда MRTT должен быть указан домен MDTT.</p>
+   <p class="fleet-muted">Аккаунты VK, MAX и OK для серверной привязки MRTT: VPS сама получает TURN через назначенный аккаунт, а приложение MRTT берёт его по ссылке профиля. Чтобы приложение включило привязку, у инбаунда MRTT должен быть указан домен MDTT.</p>
    <div :class="'lab-ext'+(ext.ready?' ok':'')">
     <a-icon :type="ext.ready?'check-circle':'info-circle'" :style="{fontSize:'22px',color:ext.ready?'#52c41a':'#1677ff'}"></a-icon>
-    <div class="lab-ext-text" v-if="ext.ready"><strong>Расширение для входа установлено.</strong> Нажмите «Добавить VK» или «Добавить MAX»: откроется обычное окно VK или MAX, как в приложении MRTT.</div>
-    <div class="lab-ext-text" v-else><strong>Для входа в VK и MAX нужно расширение wdtt-panel.</strong> Оно открывает настоящие окна VK и MAX, как приложение MRTT на телефоне, и передаёт аккаунт в панель.</div>
+    <div class="lab-ext-text" v-if="ext.ready"><strong>Расширение для входа установлено.</strong> Нажмите «Добавить VK», «Добавить MAX» или «Добавить OK»: откроется обычное окно входа, как в приложении MRTT.</div>
+    <div class="lab-ext-text" v-else><strong>Для входа в VK, MAX и OK нужно расширение wdtt-panel.</strong> Оно открывает настоящие окна входа, как приложение MRTT на телефоне, и передаёт аккаунт в панель.</div>
     <a-button v-else icon="question-circle" @click="showInstall()">Как установить</a-button>
    </div>
    <div class="lab-toolbar">
     <a-button type="primary" @click="openVK"><span class="lab-icon vk" v-html="icons.vk"></span>&nbsp;Добавить VK</a-button>
     <a-button type="primary" @click="openMax"><span class="lab-icon max" v-html="icons.max"></span>&nbsp;Добавить MAX</a-button>
+    <a-button type="primary" @click="openOK"><span class="lab-icon ok" v-html="icons.ok"></span>&nbsp;Добавить OK</a-button>
     <a-button icon="import" @click="importForm={visible:true,id:'',label:'',text:''}">Вставить запись</a-button>
     <a-popconfirm v-if="standalone" title="Перенести аккаунты MRTT, сохранённые на этой VPS (/etc/mrtt), в лабораторию?" ok-text="Перенести" cancel-text="Отмена" @confirm="post({op:'import-local'},'Аккаунты MRTT перенесены')"><a-button icon="download">Перенести из MRTT на этой VPS</a-button></a-popconfirm>
    </div>
-   <div v-if="!accounts.length" class="fleet-empty">Аккаунтов пока нет. Добавьте VK или MAX — затем выберите, каким инбаундам MRTT они доступны.</div>
+   <div v-if="!accounts.length" class="fleet-empty">Аккаунтов пока нет. Добавьте VK, MAX или OK — затем выберите, каким инбаундам MRTT они доступны.</div>
    <div class="fleet-list"><div v-for="acc in accounts" :key="acc.id" class="fleet-row">
     <div class="fleet-row-main"><div class="lab-row-title"><span :class="'lab-icon '+acc.provider" v-html="icons[acc.provider]"></span><strong>[[ acc.label || acc.id ]]</strong><a-tag>[[ acc.provider.toUpperCase() ]]</a-tag><span class="fleet-muted" v-if="acc.label">ID [[ acc.id ]]</span></div>
      <div class="fleet-muted">Подписок: [[ acc.users ]] · обновлён [[ new Date(acc.updated_at*1000).toLocaleString() ]]</div></div>
@@ -66,15 +67,15 @@
       </a-select>
      </a-form-item>
      <a-form-item label="Сервис по умолчанию в ссылках">
-      <a-radio-group v-model="ib.provider" button-style="solid"><a-radio-button value="">Авто</a-radio-button><a-radio-button value="vk">VK</a-radio-button><a-radio-button value="max">MAX</a-radio-button></a-radio-group>
+      <a-radio-group v-model="ib.provider" button-style="solid"><a-radio-button value="">Авто</a-radio-button><a-radio-button value="vk">VK</a-radio-button><a-radio-button value="max">MAX</a-radio-button><a-radio-button value="ok">OK</a-radio-button></a-radio-group>
       <a-button type="primary" style="margin-left:12px" @click="post({op:'inbound',key:ib.key,accounts:ib.accounts,provider:ib.provider},'Сохранено')">Сохранить</a-button>
      </a-form-item>
     </a-form>
     <table class="lab-users" v-if="ib.users.length">
-     <tr><th>Подписка</th><th>VK</th><th>MAX</th></tr>
+     <tr><th>Подписка</th><th>VK</th><th>MAX</th><th>OK</th></tr>
      <tr v-for="u in ib.users" :key="u.sub_id">
       <td>[[ u.name || u.sub_id ]]</td>
-      <td v-for="p in ['vk','max']" :key="p">
+      <td v-for="p in ['vk','max','ok']" :key="p">
        <a-select mode="multiple" size="small" style="min-width:220px" :value="choice(u.sub_id,p)" @change="v=>setUser(u.sub_id,p,v)">
         <a-select-option value="-">Не использовать</a-select-option>
         <a-select-option v-for="acc in accounts.filter(a=>a.provider===p)" :key="acc.id" :value="acc.id">[[ acc.label || acc.id ]]</a-select-option>
@@ -87,21 +88,26 @@
    </div>
   </a-card>
 
-  <a-modal :class="themeSwitcher.currentTheme" :visible="login.visible" :title="login.provider==='vk'?'Вход в VK':'Вход в MAX'" :footer="null" :mask-closable="false" width="480px" @cancel="cancelLogin">
+  <a-modal :class="themeSwitcher.currentTheme" :visible="login.visible" :title="login.provider==='vk'?'Вход в VK':login.provider==='max'?'Вход в MAX':'Вход в OK'" :footer="null" :mask-closable="false" width="480px" @cancel="cancelLogin">
    <div class="lab-wait">
     <span :class="'lab-icon '+login.provider" v-html="icons[login.provider]"></span>
     <template v-if="login.saving"><a-spin></a-spin><strong>Сохраняем аккаунт…</strong></template>
     <template v-else-if="login.error"><a-alert type="error" show-icon :message="login.error" style="width:100%"></a-alert></template>
-    <template v-else><a-spin></a-spin><strong>Окно [[ login.provider==='vk'?'VK':'MAX' ]] открыто. Ждём вход…</strong></template>
+    <template v-else><a-spin></a-spin><strong>Окно [[ login.provider==='vk'?'VK':login.provider==='max'?'MAX':'OK' ]] открыто. Ждём вход…</strong></template>
     <ol v-if="login.provider==='vk'">
      <li>Войдите в нужный аккаунт VK в открывшемся окне: по номеру, почте или QR-коду.</li>
      <li>Нажмите «Разрешить». Окно закроется само, а аккаунт появится в списке.</li>
      <li>Открылся не тот аккаунт? Выйдите из VK на vk.ru в этом браузере и нажмите «Открыть окно ещё раз».</li>
     </ol>
-    <ol v-else>
+    <ol v-else-if="login.provider==='max'">
      <li>Войдите в MAX в открывшемся окне: по номеру телефона или QR-коду.</li>
      <li>Откройте группу, через которую пойдут звонки. Если её нет, создайте. Аккаунт сохранится, как только группа откроется.</li>
      <li>Окно закроется само. Аккаунт останется на сервере, а этот браузер забудет вход в MAX, как в приложении MRTT. Если вы пользовались MAX в этом браузере, войдите в нём заново.</li>
+    </ol>
+    <ol v-if="login.provider==='ok'">
+     <li>Войдите в нужный аккаунт Одноклассников в открывшемся окне.</li>
+     <li>При желании откройте группу или чат — его ID сохранится вместе с аккаунтом.</li>
+     <li>После входа окно закроется и аккаунт появится в лаборатории.</li>
     </ol>
     <p class="fleet-muted" style="margin:0">Не видите окно? Оно могло открыться за этим окном: посмотрите на панели задач.</p>
     <div style="display:flex;gap:8px"><a-button icon="export" @click="startLogin(login.provider)">Открыть окно ещё раз</a-button><a-button @click="cancelLogin">Отмена</a-button></div>
@@ -110,7 +116,7 @@
 
   <a-modal :class="themeSwitcher.currentTheme" v-model="install.visible" title="Установка расширения для входа" :footer="null" width="620px">
    <a-alert v-if="!browser.supported" type="warning" show-icon style="margin-bottom:16px" message="В этом браузере расширение не работает" description="Откройте панель на компьютере в Chrome, Edge, Яндекс Браузере, Opera или Brave. С телефона аккаунт можно добавить кнопкой «Вставить запись»."></a-alert>
-   <p>Расширение открывает настоящие окна VK и MAX, как приложение MRTT на телефоне, и передаёт аккаунт только в эту панель. Устанавливается один раз, около минуты.</p>
+   <p>Расширение открывает настоящие окна VK, MAX и OK, как приложение MRTT на телефоне, и передаёт аккаунт только в эту панель. Устанавливается один раз, около минуты.</p>
    <ol class="lab-steps">
     <li><h4>Скачайте расширение</h4>
      <p>Файл <b>wdtt-panel-login.zip</b>. Он настроен на эту панель.</p>
@@ -171,12 +177,13 @@ const app=new Vue({el:'#app',delimiters:['[[',']]'],data:{themeSwitcher,basePath
  nextID(prefix){let i=1;while(this.accounts.some(a=>a.id===prefix+'-'+i))i++;return prefix+'-'+i},
  choice(sub,p){const value=((this.users[sub]||{})[p]);return Array.isArray(value)?value:(value?[value]:[])},
  autoLabel(ids){if(!ids||!ids.length)return ' (нет)';return ' ('+ids.map(id=>{const acc=this.accounts.find(a=>a.id===id);return acc&&acc.label||id}).join(', ')+')'},
- setUser(sub,p,value){const current=Object.assign({vk:[],max:[]},this.users[sub]||{});current[p]=value.includes('-')?['-']:value.filter(id=>id!=='');this.post({op:'user',sub_id:sub,vk:current.vk,max:current.max},'Назначение сохранено')},
+ setUser(sub,p,value){const current=Object.assign({vk:[],max:[],ok:[]},this.users[sub]||{});current[p]=value.includes('-')?['-']:value.filter(id=>id!=='');this.post({op:'user',sub_id:sub,vk:current.vk,max:current.max,ok:current.ok},'Назначение сохранено')},
  rename(acc){this.renameForm={visible:true,id:acc.id,label:acc.label||'',provider:acc.provider}},
  async saveRename(){if(await this.post({op:'rename',id:this.renameForm.id,label:this.renameForm.label},'Название сохранено'))this.renameForm.visible=false},
  async refresh(){await this.load();if(!this.error)this.$message.success('Список обновлён')},
  openVK(){this.startLogin('vk')},
  openMax(){this.startLogin('max')},
+ openOK(){this.startLogin('ok')},
  showInstall(next){this.install={visible:true,next:next||''}},
  copyAddress(){navigator.clipboard.writeText(this.browser.page).then(()=>this.$message.success('Адрес скопирован'),()=>this.$message.error('Не удалось скопировать: выделите адрес и скопируйте вручную'))},
  // The extension answers on this page through window messages; nothing else on the page can open its windows.
@@ -201,7 +208,7 @@ const app=new Vue({el:'#app',delimiters:['[[',']]'],data:{themeSwitcher,basePath
   if(msg.error==='cancelled'){this.login.visible=false;this.$message.info('Окно входа закрыто');return}
   if(msg.error){this.login.error=msg.error;return}
   this.login.saving=true;
-  const name=msg.provider==='vk'?'VK':'MAX',id=this.nextID(msg.provider);
+  const name=msg.provider==='vk'?'VK':msg.provider==='max'?'MAX':'OK',id=this.nextID(msg.provider);
   const body=msg.provider==='vk'?(msg.cookies?{op:'vk-session',id,label:'',text:msg.cookies}:{op:'vk-token',id,label:'',text:msg.token}):{op:'import',id,label:'',record:msg.record};
   try{this.apply(await fleetRequest('mrtt-lab',body));this.login.visible=false;this.$message.success('Аккаунт '+name+' добавлен')}
   catch(e){this.login.error='Аккаунт не сохранён: '+e.message}

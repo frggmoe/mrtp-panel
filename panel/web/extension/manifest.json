@@ -1,17 +1,18 @@
 {
   "manifest_version": 3,
-  "name": "wdtt-panel: логин VK и MAX",
-  "version": "1.0.3",
-  "description": "Вход в VK и MAX для лаборатории аккаунтов панели wdtt-panel.",
+  "name": "wdtt-panel: логин VK, MAX и OK",
+  "version": "1.0.5",
+  "description": "Вход в VK, MAX и OK для лаборатории аккаунтов панели wdtt-panel.",
   "icons": {"16": "icon-16.png", "32": "icon-32.png", "48": "icon-48.png", "128": "icon-128.png"},
-  "action": {"default_title": "wdtt-panel: логин VK и MAX", "default_icon": {"16": "icon-16.png", "32": "icon-32.png"}},
+  "action": {"default_title": "wdtt-panel: логин VK, MAX и OK", "default_icon": {"16": "icon-16.png", "32": "icon-32.png"}},
   "background": {"service_worker": "background.js"},
   "permissions": ["storage", "scripting", "browsingData", "cookies"],
-  "host_permissions": ["__PANEL_MATCH__", "https://*.vk.ru/*", "https://*.vk.com/*"],
+  "host_permissions": ["__PANEL_MATCH__", "https://*.vk.ru/*", "https://*.vk.com/*", "https://*.ok.ru/*"],
   "content_scripts": [
     {"matches": ["__PANEL_MATCH__"], "js": ["config.js", "panel.js"], "run_at": "document_start"},
     {"matches": ["https://oauth.vk.com/blank.html*", "https://oauth.vk.ru/blank.html*"], "js": ["vk.js"], "run_at": "document_start"},
     {"matches": ["https://vk.com/*", "https://vk.ru/*", "https://m.vk.ru/*", "https://m.vk.com/*", "https://id.vk.ru/*", "https://id.vk.com/*"], "js": ["vkpage.js"], "run_at": "document_idle"},
-    {"matches": ["https://web.max.ru/*"], "js": ["max.js"], "run_at": "document_idle"}
+    {"matches": ["https://web.max.ru/*"], "js": ["max.js"], "run_at": "document_idle"},
+    {"matches": ["https://ok.ru/*", "https://m.ok.ru/*"], "js": ["ok.js"], "run_at": "document_idle"}
   ]
 }

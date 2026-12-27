@@ -51,6 +51,14 @@ func TestMRTTRecordProvider(t *testing.T) {
 	if _, err := (mrttRecord{Transport: "vk", Token: "short", DeviceID: "d"}).provider(); err == nil {
 		t.Fatal("short token accepted")
 	}
+	ok := mrttRecord{Transport: "ok", Cookies: "AUTHCODE=ok; JSESSIONID=ok", DeviceID: "ok-device", GroupID: "50582132228315"}
+	if p, err := ok.provider(); p != "ok" || err != nil {
+		t.Fatal(p, err)
+	}
+	ok.Cookies = ""
+	if _, err := ok.provider(); err == nil {
+		t.Fatal("OK without a session accepted")
+	}
 }
 
 func TestVKTokenFromPastedAddress(t *testing.T) {

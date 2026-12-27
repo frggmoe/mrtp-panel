@@ -63,7 +63,7 @@ class ProtocolTests(unittest.TestCase):
         mdtt.mkdir(parents=True)
         (mdtt/'encrypt_key.txt').write_text('a'*32)
         with patch.object(p.mrtt, 'certificate_pin', return_value='sha256/test'), patch.object(p, 'settings', return_value={'mdtt_domain':'m.example.org'}):
-            for provider in ('', 'vk', 'max'):
+            for provider in ('', 'vk', 'max', 'ok'):
                 access = json.loads(p.mrtt.server_access(provider))
                 self.assertEqual(access['server_selected'], bool(provider))
                 self.assertEqual(access.get('prov', ''), provider)
@@ -131,9 +131,21 @@ class ProtocolTests(unittest.TestCase):
         self.assertIn(('--provider-import','vk-1'),ops)
         self.assertIn(('--provider-remove','old'),ops)
 
+    def test_mrtt_lab_imports_ok_account(self):
+        self.present={}
+        ok={'transport':'ok','cookies':'AUTHCODE=ok; JSESSIONID=ok','device_id':'ok-device','group_id':'50582132228315'}
+        with patch.object(p,'BIN',Path(self.temp.name)/'bin'):
+            calls,store=self.lab_store()
+            with patch.object(p.mrtt,'store',side_effect=store):
+                p.mrtt.apply_lab({'accounts':{'ok-1':{'provider':'ok','record':ok}},'users':{'sub':{'ok':['ok-1']}},'provider':'ok'})
+        self.assertEqual(p.mrtt.user_accounts('sub',p.mrtt.lab()),{'ok':['ok-1']})
+        self.assertIn(('--provider-import','ok-1'),[(c[0][0],c[0][1] if len(c[0])>1 else '') for c in calls])
+        with self.assertRaisesRegex(ValueError, 'Некорректная запись'):
+            p.mrtt.apply_lab({'accounts':{'bad-ok':{'provider':'ok','record':{'transport':'web','token':'t'*40,'device_id':'d','user_agent':{'deviceType':'WEB'},'group_id':'1'}}},'users':{}})
+
     def test_mrtt_grants_follow_the_subscription_accounts(self):
         p.mrtt.folder().mkdir(parents=True)
-        p.atomic(p.mrtt.folder()/'lab.json',{'accounts':{'vk-1':'vk','vk-2':'vk','max-1':'max'},'users':{'sub':{'vk':['vk-1','vk-2'],'max':['max-1']}},'provider':''})
+        p.atomic(p.mrtt.folder()/'lab.json',{'accounts':{'vk-1':'vk','vk-2':'vk','max-1':'max','ok-1':'ok'},'users':{'sub':{'vk':['vk-1','vk-2'],'max':['max-1'],'ok':['ok-1']}},'provider':''})
         issued=[]
         with patch.object(p,'BIN',Path(self.temp.name)/'bin'), patch.object(p,'protocol_config',return_value={'host':'vpn.example'}), \
              patch.object(p.mrtt,'store',side_effect=lambda *a,input=None:issued.append(json.loads(input))):
@@ -144,7 +156,7 @@ class ProtocolTests(unittest.TestCase):
             p.mrtt.sync_grants(bundles,rows)
         self.assertEqual(len(issued),2)
         mine=next(x for x in issued if x['password']=='pw')
-        self.assertEqual((mine['accounts'],mine['peer'],mine['days']),(['max-1','vk-1','vk-2'],'vpn.example:56800',365))
+        self.assertEqual((mine['accounts'],mine['peer'],mine['days']),(['max-1','ok-1','vk-1','vk-2'],'vpn.example:56800',365))
         self.assertEqual(next(x for x in issued if x['password']=='pw2')['accounts'],[])
 
     def test_mrtt_settings_validate_the_mdtt_domain(self):

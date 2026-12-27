@@ -156,8 +156,8 @@ def certificate_pin():
 def server_access(provider):
     """What the config link carries for server binding: the API pin, the default service and MDTT."""
     cfg = R['settings']('mrtt')
-    access = {'pin': certificate_pin(), 'server_selected': provider in ('vk', 'max')}
-    if provider in ('vk', 'max'):
+    access = {'pin': certificate_pin(), 'server_selected': provider in ('vk', 'max', 'ok')}
+    if provider in ('vk', 'max', 'ok'):
         access['prov'] = provider
     domain = mdtt_domain(cfg)
     if domain:
@@ -170,7 +170,7 @@ def user_accounts(sub_id, settings):
     """Accounts the panel assigned to this subscription: provider -> list of lab IDs."""
     entry = settings.get('users', {}).get(sub_id, {})
     result={}
-    for provider in ('vk', 'max'):
+    for provider in ('vk', 'max', 'ok'):
         value=entry.get(provider, [])
         values=[value] if isinstance(value,str) else value if isinstance(value,list) else []
         result[provider]=[item for item in values if ACCOUNT_ID.fullmatch(str(item))]
@@ -180,7 +180,7 @@ def user_accounts(sub_id, settings):
 def link_provider(accounts, preferred):
     if preferred in accounts:
         return preferred
-    return next((provider for provider in ('vk', 'max') if provider in accounts), '')
+    return next((provider for provider in ('vk', 'max', 'ok') if provider in accounts), '')
 
 
 def links(rows, owners):
@@ -226,21 +226,27 @@ def apply_lab(data):
     accounts = data.get('accounts', {})
     users = data.get('users', {})
     provider = data.get('provider', '')
-    if not isinstance(accounts, dict) or not isinstance(users, dict) or provider not in ('', 'vk', 'max'):
+    if not isinstance(accounts, dict) or not isinstance(users, dict) or provider not in ('', 'vk', 'max', 'ok'):
         raise ValueError('Некорректные аккаунты MRTT')
     for account_id, account in accounts.items():
-        if not ACCOUNT_ID.fullmatch(account_id) or not isinstance(account, dict) or account.get('provider') not in ('vk', 'max'):
+        if not ACCOUNT_ID.fullmatch(account_id) or not isinstance(account, dict) or account.get('provider') not in ('vk', 'max', 'ok'):
             raise ValueError('Некорректный аккаунт '+str(account_id)[:64])
         record = account.get('record')
-        if not isinstance(record, dict) or (record.get('transport') == 'vk') != (account['provider'] == 'vk'):
+        transport = record.get('transport') if isinstance(record, dict) else ''
+        expected = account['provider']
+        if not isinstance(record, dict) or transport not in ('vk', 'ok', 'web', 'app') or \
+                (transport == 'vk' and expected != 'vk') or (transport == 'ok' and expected != 'ok') or \
+                (transport in ('web', 'app') and expected != 'max'):
             raise ValueError('Некорректная запись аккаунта '+account_id)
     for sub_id, entry in users.items():
         if not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', sub_id) or not isinstance(entry, dict):
             raise ValueError('Некорректная подписка')
         for key, value in entry.items():
-            if key not in ('vk', 'max'):
+            if key not in ('vk', 'max', 'ok'):
                 raise ValueError('Подписке назначен неизвестный провайдер')
-            values=[value] if isinstance(value,str) else value if isinstance(value,list) else []
+            if not isinstance(value, (str, list)):
+                raise ValueError('Некорректный список аккаунтов подписки')
+            values=[value] if isinstance(value,str) else value
             if any(not isinstance(item,str) or item not in accounts or accounts[item]['provider'] != key for item in values):
                 raise ValueError('Подписке назначен неизвестный аккаунт')
     with R['locked']():

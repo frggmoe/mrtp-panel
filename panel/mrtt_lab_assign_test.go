@@ -74,6 +74,17 @@ func TestMRTTAssignSeveralExplicitAccountsOfOneProvider(t *testing.T) {
 	}
 }
 
+func TestMRTTAssignSeveralExplicitOKAccounts(t *testing.T) {
+	providers := map[string]string{"ok-1": "ok", "ok-2": "ok"}
+	cfg := mrttLabConfig{Users: map[string]map[string]mrttAccountSelection{
+		"a": {"ok": {"ok-1", "ok-2"}},
+	}}
+	got := mrttAssignInbound([]string{"a"}, []string{"ok-1", "ok-2"}, cfg, providers)
+	if fmt.Sprint(got["a"]["ok"]) != "[ok-1 ok-2]" {
+		t.Fatal("OK account list ignored", got["a"])
+	}
+}
+
 func TestMRTTAccountSelectionAcceptsOldAndNewJSON(t *testing.T) {
 	var cfg mrttLabConfig
 	if err := json.Unmarshal([]byte(`{"users":{"sub":{"vk":"vk-1","max":["max-1","max-2"]}}}`), &cfg); err != nil {

@@ -29,7 +29,7 @@ func labExtensionFiles(t *testing.T, origin string) map[string]string {
 
 func TestLabExtensionIsBoundToThePanel(t *testing.T) {
 	files := labExtensionFiles(t, "http://127.0.0.1:2860")
-	for _, name := range []string{"manifest.json", "background.js", "panel.js", "vk.js", "vkpage.js", "max.js", "config.js", "icon-128.png"} {
+	for _, name := range []string{"manifest.json", "background.js", "panel.js", "vk.js", "vkpage.js", "max.js", "ok.js", "config.js", "icon-128.png"} {
 		if _, ok := files["wdtt-panel-login/"+name]; !ok {
 			t.Fatal("missing", name)
 		}
@@ -66,6 +66,14 @@ func TestLabExtensionIsBoundToThePanel(t *testing.T) {
 	}
 	if !strings.Contains(files["wdtt-panel-login/manifest.json"], `"https://*.vk.ru/*"`) || !strings.Contains(files["wdtt-panel-login/manifest.json"], `"cookies"`) {
 		t.Fatal("extension needs vk.ru cookies and pages for the web token")
+	}
+	if !strings.Contains(files["wdtt-panel-login/manifest.json"], `"https://*.ok.ru/*"`) ||
+		!strings.Contains(files["wdtt-panel-login/background.js"], "OK_URL") ||
+		!strings.Contains(files["wdtt-panel-login/background.js"], "okSessionCookies") ||
+		!strings.Contains(files["wdtt-panel-login/background.js"], "okPageURL(sender.url)") ||
+		strings.Contains(files["wdtt-panel-login/background.js"], "browsingData.remove({origins: ['https://ok.ru'") ||
+		!strings.Contains(files["wdtt-panel-login/ok.js"], "op: 'ok-page'") {
+		t.Fatal("extension needs a validated OK page bridge and must preserve the browser session")
 	}
 	if !strings.Contains(files["wdtt-panel-login/vkpage.js"], "unknown method") {
 		t.Fatal("vkpage.js must report VK ID's «Unknown method passed»")

@@ -1,4 +1,4 @@
-// wdtt-panel: opens the real VK and MAX sign-in windows for the panel this copy was downloaded from,
+// wdtt-panel: opens the real VK, MAX and OK sign-in windows for the panel this copy was downloaded from,
 // as the MRTT app opens its WebView, and hands the account back to that panel only.
 importScripts('config.js');
 
@@ -10,6 +10,7 @@ const VK_WEB_DOMAINS = ['vk.ru', 'vk.com'];
 const VK_OAUTH_URL = 'https://oauth.vk.com/authorize?client_id=6287487&display=mobile&redirect_uri=' +
   encodeURIComponent('https://oauth.vk.com/blank.html') + '&response_type=token&scope=messages&state=wdtt&v=5.199';
 const MAX_URL = 'https://web.max.ru/';
+const OK_URL = 'https://ok.ru/';
 
 async function vkRemixSid() {
   for (const url of ['https://vk.com', 'https://vk.ru', 'https://m.vk.com', 'https://m.vk.ru', 'https://id.vk.com', 'https://id.vk.ru']) {
@@ -29,6 +30,32 @@ async function vkSessionCookies() {
       .map(c => c.name + '=' + c.value).join('; ');
   }
   return '';
+}
+async function okSessionCookies() {
+  const seen = new Set();
+  const values = [];
+  for (const domain of ['ok.ru', 'm.ok.ru']) {
+    const all = await chrome.cookies.getAll({domain}).catch(() => []);
+    for (const c of all) {
+      if (!seen.has(c.name) && seen.add(c.name) && !/[;\r\n]/.test(c.value)) values.push(c.name + '=' + c.value);
+    }
+  }
+  return values.join('; ');
+}
+function hasOkAuthCookie(cookies) {
+  return cookies.includes('AUTHCODE=') || (cookies.includes('JSESSIONID=') && cookies.includes('BUSER='));
+}
+function okPageURL(senderURL) {
+  try {
+    const url = new URL(senderURL);
+    return url.protocol === 'https:' && (url.hostname === 'ok.ru' || url.hostname === 'm.ok.ru') ? url : null;
+  } catch {
+    return null;
+  }
+}
+function okGroupId(href) {
+  const u = String(href || '');
+  return (u.match(/\/group\/(\d+)/) || u.match(/\/messages\/([A-Za-z0-9_-]+)/) || []).slice(1)[0] || '';
 }
 function onVkLoginFlow(url) {
   const u = String(url || '').toLowerCase();
@@ -75,7 +102,8 @@ async function open(provider, nonce, sender) {
     delete all[tabId];
     chrome.windows.remove(login.windowId).catch(() => {});
   }
-  const win = await chrome.windows.create({url: provider === 'vk' ? VK_ROUTES[0] : MAX_URL, type: 'popup', width: 520, height: 820, focused: true});
+  const url = provider === 'vk' ? VK_ROUTES[0] : provider === 'max' ? MAX_URL : OK_URL;
+  const win = await chrome.windows.create({url, type: 'popup', width: 520, height: 820, focused: true});
   all[win.tabs[0].id] = {provider, nonce, panelTab: sender.tab.id, panelFrame: sender.frameId, windowId: win.id};
   await saveLogins(all);
 }
@@ -96,7 +124,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         await saveLogins(all);
         return reply({ok: true});
       }
-      if (msg.provider !== 'vk' && msg.provider !== 'max') return reply({error: 'неизвестный сервис'});
+      if (msg.provider !== 'vk' && msg.provider !== 'max' && msg.provider !== 'ok') return reply({error: 'неизвестный сервис'});
       await open(msg.provider, String(msg.nonce), sender);
       return reply({ok: true});
     }
@@ -164,6 +192,15 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     }
     if (msg.op === 'max' && login.provider === 'max') {
       await finish(sender.tab.id, {record: msg.record}, 2500);
+      return reply({});
+    }
+    if (msg.op === 'ok-page' && login.provider === 'ok') {
+      const page = okPageURL(sender.url);
+      if (!page) return reply({});
+      const cookies = await okSessionCookies();
+      if (!hasOkAuthCookie(cookies)) return reply({});
+      const record = {transport: 'ok', cookies, device_id: crypto.randomUUID(), group_id: okGroupId(page.href)};
+      await finish(sender.tab.id, {record}, 2500);
       return reply({});
     }
     reply({});

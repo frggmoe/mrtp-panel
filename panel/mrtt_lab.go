@@ -59,29 +59,43 @@ type mrttRecord struct {
 	UserAgent      map[string]string `json:"user_agent,omitempty"`
 	ConversationID string            `json:"conversation_id,omitempty"`
 	GroupID        string            `json:"group_id,omitempty"`
-	// VK only: the session cookies. VK binds a token to the IP that took it, so the panel and every node
-	// take their own token from the session (act=web_token) instead of the one from the admin's browser.
+	// VK and OK session cookies. VK binds a token to the IP that took it, and OK refreshes session cookies.
 	Cookies string `json:"cookies,omitempty"`
 }
 
 func (r mrttRecord) provider() (string, error) {
-	if len(r.Token) < 16 || len(r.Token) > 8192 || strings.ContainsAny(r.Token, " \t\r\n") || r.DeviceID == "" || len(r.DeviceID) > 128 {
-		return "", errors.New("в записи нет токена или ID устройства")
-	}
 	if r.ConversationID != "" && !mrttConvIDRe.MatchString(r.ConversationID) {
 		return "", errors.New("некорректный conversation_id")
 	}
-	if len(r.Cookies) > 16384 || strings.ContainsAny(r.Cookies, "\r\n") || r.Cookies != "" && r.Transport != "vk" {
-		return "", errors.New("некорректная сессия VK в записи")
+	if len(r.Cookies) > 16384 || strings.ContainsAny(r.Cookies, "\r\n") {
+		return "", errors.New("некорректная сессия в записи")
 	}
 	if r.Transport == "vk" {
+		if len(r.Token) < 16 || len(r.Token) > 8192 || strings.ContainsAny(r.Token, " \t\r\n") || r.DeviceID == "" || len(r.DeviceID) > 128 {
+			return "", errors.New("в записи нет токена или ID устройства")
+		}
 		if r.GroupID != "" || len(r.UserAgent) != 0 {
 			return "", errors.New("запись VK не должна содержать группу MAX")
 		}
 		return "vk", nil
 	}
+	if r.Transport == "ok" {
+		if r.Cookies == "" || r.DeviceID == "" || len(r.DeviceID) > 128 || len(r.UserAgent) != 0 || len(r.GroupID) > 128 {
+			return "", errors.New("в записи OK нет сессии, ID устройства или указан неверный group_id")
+		}
+		if r.Token != "" && (len(r.Token) > 8192 || strings.ContainsAny(r.Token, " \t\r\n")) {
+			return "", errors.New("некорректный токен OK")
+		}
+		return "ok", nil
+	}
 	if r.Transport != "web" && r.Transport != "app" {
 		return "", errors.New("неизвестный транспорт аккаунта")
+	}
+	if len(r.Token) < 16 || len(r.Token) > 8192 || strings.ContainsAny(r.Token, " \t\r\n") || r.DeviceID == "" || len(r.DeviceID) > 128 {
+		return "", errors.New("в записи нет токена или ID устройства")
+	}
+	if r.Cookies != "" {
+		return "", errors.New("запись MAX не должна содержать сессию")
 	}
 	if len(r.UserAgent) == 0 || len(r.UserAgent) > 32 {
 		return "", errors.New("в записи MAX нет user_agent")
@@ -386,7 +400,7 @@ func mrttAssignInbound(subs []string, pool []string, cfg mrttLabConfig, provider
 	for _, sub := range subs {
 		result[sub] = map[string][]string{}
 	}
-	for _, provider := range []string{"vk", "max"} {
+	for _, provider := range []string{"vk", "max", "ok"} {
 		load := map[string]int{}
 		var accounts []string
 		for _, id := range pool {
@@ -699,6 +713,7 @@ func (a *App) handleMRTTLab(w http.ResponseWriter, r *http.Request) {
 		SubID    string               `json:"sub_id"`
 		VK       mrttAccountSelection `json:"vk"`
 		MAX      mrttAccountSelection `json:"max"`
+		OK       mrttAccountSelection `json:"ok"`
 		Text     string               `json:"text"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
@@ -786,7 +801,7 @@ func (a *App) handleMRTTLab(w http.ResponseWriter, r *http.Request) {
 	case "inbound":
 		err = mrttLabSetInbound(in.Key, in.Accounts, in.Provider)
 	case "user":
-		err = mrttLabSetUser(in.SubID, in.VK, in.MAX)
+		err = mrttLabSetUser(in.SubID, in.VK, in.MAX, in.OK)
 	case "creator":
 		cfg := mrttLabLoad()
 		if in.ID != "" {
@@ -849,7 +864,7 @@ func mrttProviders() (map[string]string, error) {
 }
 
 func mrttLabSetInbound(key string, accounts []string, provider string) error {
-	if key == "" || len(key) > 200 || (provider != "" && provider != "vk" && provider != "max") {
+	if key == "" || len(key) > 200 || (provider != "" && provider != "vk" && provider != "max" && provider != "ok") {
 		return errors.New("некорректный инбаунд или сервис")
 	}
 	providers, err := mrttProviders()
@@ -872,7 +887,7 @@ func mrttLabSetInbound(key string, accounts []string, provider string) error {
 	return mrttLabStore(cfg)
 }
 
-func mrttLabSetUser(sub string, vk, max mrttAccountSelection) error {
+func mrttLabSetUser(sub string, vk, max, ok mrttAccountSelection) error {
 	if sub == "" || len(sub) > 64 {
 		return errors.New("не указана подписка")
 	}
@@ -885,7 +900,7 @@ func mrttLabSetUser(sub string, vk, max mrttAccountSelection) error {
 		return err
 	}
 	choice := map[string]mrttAccountSelection{}
-	for provider, ids := range map[string]mrttAccountSelection{"vk": vk, "max": max} {
+	for provider, ids := range map[string]mrttAccountSelection{"vk": vk, "max": max, "ok": ok} {
 		if len(ids) == 0 {
 			continue
 		}
@@ -956,7 +971,7 @@ func (a *App) mrttLabState(w http.ResponseWriter) {
 					usage[id]++
 				}
 			}
-			row.Users = append(row.Users, map[string]any{"sub_id": sub, "name": names[sub], "vk": assigned["vk"], "max": assigned["max"]})
+			row.Users = append(row.Users, map[string]any{"sub_id": sub, "name": names[sub], "vk": assigned["vk"], "max": assigned["max"], "ok": assigned["ok"]})
 		}
 		inbounds = append(inbounds, row)
 	}

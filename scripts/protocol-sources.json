@@ -27,7 +27,7 @@
   },
   "mrtt": {
     "repo": "frggmoe/MRTT",
-    "revision": "7cee745b6a270e4fdc814335a317ce960a13dcdb",
+    "revision": "8a131020114e9205846c85839e811c60a248cfb5",
     "version": "2.7",
     "pool": 75
   },
@@ -49,7 +49,7 @@
   },
   "mdtt": {
     "repo": "frggmoe/MRTT",
-    "revision": "7cee745b6a270e4fdc814335a317ce960a13dcdb",
+    "revision": "8a131020114e9205846c85839e811c60a248cfb5",
     "version": "2.7",
     "pool": 75
   }
