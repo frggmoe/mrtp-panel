@@ -30,7 +30,7 @@
   <a-card title="Лаборатория аккаунтов">
    <a-tooltip slot="extra" title="Обновить список" :overlay-class-name="themeSwitcher.currentTheme"><a-button icon="sync" :loading="loading" @click="refresh" aria-label="Обновить список"></a-button></a-tooltip>
    <a-alert v-if="error" :message="error" type="error" show-icon style="margin-bottom:16px"></a-alert>
-   <p class="fleet-muted">Аккаунты VK, MAX и OK для серверной привязки MRTT: VPS сама получает TURN через назначенный аккаунт, а приложение MRTT берёт его по ссылке профиля. Чтобы приложение включило привязку, у инбаунда MRTT должен быть указан домен MDTT.</p>
+   <p class="fleet-muted">Аккаунты VK, MAX и OK для серверной привязки MRTT: в режиме «Все назначенные» потоки распределяются между доступными сервисами, а если один временно не выдаёт TURN, MRTT пробует другой. Чтобы приложение включило привязку, у инбаунда MRTT должен быть указан домен MDTT.</p>
    <div :class="'lab-ext'+(ext.ready?' ok':'')">
     <a-icon :type="ext.ready?'check-circle':'info-circle'" :style="{fontSize:'22px',color:ext.ready?'#52c41a':'#1677ff'}"></a-icon>
     <div class="lab-ext-text" v-if="ext.ready"><strong>Расширение для входа установлено.</strong> Нажмите «Добавить VK», «Добавить MAX» или «Добавить OK»: откроется обычное окно входа, как в приложении MRTT.</div>
@@ -67,7 +67,7 @@
       </a-select>
      </a-form-item>
      <a-form-item label="Сервис по умолчанию в ссылках">
-      <a-radio-group v-model="ib.provider" button-style="solid"><a-radio-button value="">Авто</a-radio-button><a-radio-button value="vk">VK</a-radio-button><a-radio-button value="max">MAX</a-radio-button><a-radio-button value="ok">OK</a-radio-button></a-radio-group>
+      <a-radio-group v-model="ib.provider" button-style="solid"><a-radio-button value="">Все назначенные</a-radio-button><a-radio-button value="vk">VK</a-radio-button><a-radio-button value="max">MAX</a-radio-button><a-radio-button value="ok">OK</a-radio-button></a-radio-group>
       <a-button type="primary" style="margin-left:12px" @click="post({op:'inbound',key:ib.key,accounts:ib.accounts,provider:ib.provider},'Сохранено')">Сохранить</a-button>
      </a-form-item>
     </a-form>

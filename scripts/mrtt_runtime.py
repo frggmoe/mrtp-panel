@@ -183,6 +183,19 @@ def link_provider(accounts, preferred):
     return next((provider for provider in ('vk', 'max', 'ok') if provider in accounts), '')
 
 
+def binding_mode(accounts, preferred):
+    if preferred in accounts:
+        return preferred
+    providers = [provider for provider in ('vk', 'max', 'ok') if accounts.get(provider)]
+    if len(providers) == 1:
+        return providers[0]
+    if len(providers) == 2:
+        return 'both'
+    if len(providers) == 3:
+        return 'all'
+    return ''
+
+
 def links(rows, owners):
     """mrtt:// links of the users; built once per content and cached (the format encrypts with a random nonce)."""
     cfg = R['protocol_config']('mrtt')
@@ -219,6 +232,11 @@ def links(rows, owners):
 
 def store(*args, input=None):
     return R['run'](R['BIN']/'mrtt', *server_args(), *args, input=input)
+
+
+def set_provider_default(password, provider):
+    store('--config-dir', str(folder()), '--worker-limits',
+          input=json.dumps({'op': 'default', 'password': password, 'provider': provider}, separators=(',', ':')))
 
 
 def apply_lab(data):
@@ -289,12 +307,20 @@ def sync_grants(bundles, rows):
         password = bundle.get('members', {}).get('mrtt')
         if not password or password not in live:
             continue
-        accounts = sorted({value for values in user_accounts(sub_id, settings).values() for value in values if value in known})
+        assigned = user_accounts(sub_id, settings)
+        accounts = sorted({value for values in assigned.values() for value in values if value in known})
+        provider = binding_mode(assigned, settings.get('provider', ''))
         signature = hashlib.sha256(json.dumps([accounts, peer]).encode()).hexdigest()
         previous = issued.get(password, {})
+        if previous.get('provider') != provider:
+            set_provider_default(password, provider)
+            previous['provider'] = provider
         if previous.get('signature') == signature and (not accounts or now-previous.get('at', 0) < GRANT_REFRESH):
+            issued[password] = previous
             continue
         store('--issue-turn-binding', input=json.dumps({'accounts': accounts, 'peer': peer, 'days': GRANT_DAYS, 'password': password}))
-        issued[password] = {'signature': signature, 'at': now}
+        issued[password] = {'signature': signature, 'provider': provider, 'at': now}
+    for password in issued.keys()-live:
+        set_provider_default(password, '')
     issued = {key: value for key, value in issued.items() if key in live}
     R['atomic'](issued_path, issued)

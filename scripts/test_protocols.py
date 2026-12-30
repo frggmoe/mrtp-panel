@@ -69,6 +69,13 @@ class ProtocolTests(unittest.TestCase):
                 self.assertEqual(access.get('prov', ''), provider)
                 self.assertEqual(access['dns'], 'm.example.org')
 
+    def test_mrtt_auto_binding_mode_uses_all_assigned_services(self):
+        self.assertEqual(p.mrtt.binding_mode({'vk':['v1'], 'max':['m1'], 'ok':['o1']}, ''), 'all')
+        self.assertEqual(p.mrtt.binding_mode({'vk':['v1'], 'ok':['o1']}, ''), 'both')
+        self.assertEqual(p.mrtt.binding_mode({'vk':['v1', 'v2']}, ''), 'vk')
+        self.assertEqual(p.mrtt.binding_mode({'vk':['v1'], 'max':['m1'], 'ok':['o1']}, 'max'), 'max')
+        self.assertEqual(p.mrtt.binding_mode({'vk':['v1'], 'ok':['o1']}, 'max'), 'both')
+
     def test_mrtt_links_are_built_once_per_content(self):
         rows=[{'password':'client','name':'Phone'}]
         p.mrtt.folder().mkdir(parents=True)
@@ -146,15 +153,25 @@ class ProtocolTests(unittest.TestCase):
     def test_mrtt_grants_follow_the_subscription_accounts(self):
         p.mrtt.folder().mkdir(parents=True)
         p.atomic(p.mrtt.folder()/'lab.json',{'accounts':{'vk-1':'vk','vk-2':'vk','max-1':'max','ok-1':'ok'},'users':{'sub':{'vk':['vk-1','vk-2'],'max':['max-1'],'ok':['ok-1']}},'provider':''})
-        issued=[]
+        calls=[]
+        def fake_store(*args,input=None):
+            calls.append((args,json.loads(input) if input else None))
+            return ''
         with patch.object(p,'BIN',Path(self.temp.name)/'bin'), patch.object(p,'protocol_config',return_value={'host':'vpn.example'}), \
-             patch.object(p.mrtt,'store',side_effect=lambda *a,input=None:issued.append(json.loads(input))):
+             patch.object(p.mrtt,'store',side_effect=fake_store):
             p.BIN.mkdir(parents=True,exist_ok=True);(p.BIN/'mrtt').write_text('')
             bundles={'sub':{'members':{'mrtt':'pw'}},'other':{'members':{'mrtt':'pw2'}}}
             rows=[{'password':'pw'},{'password':'pw2'}]
             p.mrtt.sync_grants(bundles,rows)
             p.mrtt.sync_grants(bundles,rows)
+        issued=[value for args,value in calls if args[0]=='--issue-turn-binding']
+        defaults=[(args,value) for args,value in calls if '--worker-limits' in args]
         self.assertEqual(len(issued),2)
+        self.assertEqual([value['provider'] for _,value in defaults],['all',''])
+        for args,_ in defaults:
+            config_dir=args.index('--config-dir')
+            self.assertEqual(args[config_dir+1],str(p.mrtt.folder()))
+            self.assertGreater(args.index('--worker-limits'),config_dir)
         mine=next(x for x in issued if x['password']=='pw')
         self.assertEqual((mine['accounts'],mine['peer'],mine['days']),(['max-1','ok-1','vk-1','vk-2'],'vpn.example:56800',365))
         self.assertEqual(next(x for x in issued if x['password']=='pw2')['accounts'],[])
