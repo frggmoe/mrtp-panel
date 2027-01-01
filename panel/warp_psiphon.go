@@ -348,6 +348,37 @@ func isPsiphonLocalRouteProxy(rawURL string) bool {
 	return port >= psiphonRoutePortBase && port < psiphonRoutePortBase+len(psiphonWarpRegions)
 }
 
+func psiphonUpstreamDiagnostic(rawConfig, upstreamProxyURL string) (source, mode, host string, port int) {
+	source = "builtin"
+	if strings.TrimSpace(rawConfig) != "" {
+		source = "custom"
+	}
+	if upstreamProxyURL != "" {
+		return source, "warp", "127.0.0.1", psiphonWarpProxyPort
+	}
+	if strings.TrimSpace(rawConfig) == "" {
+		return source, "direct", "", 0
+	}
+	config, err := psiphon.LoadConfig([]byte(rawConfig))
+	if err != nil {
+		return "invalid", "unknown", "", 0
+	}
+	rawURL := strings.TrimSpace(config.UpstreamProxyURL)
+	if rawURL == "" {
+		return source, "direct", "", 0
+	}
+	parsed, err := url.Parse(rawURL)
+	if err != nil {
+		return source, "custom-invalid", "", 0
+	}
+	host = parsed.Hostname()
+	port, _ = strconv.Atoi(parsed.Port())
+	if isPsiphonLocalRouteProxy(rawURL) {
+		return source, "stale-local-cleared", host, port
+	}
+	return source, "custom", host, port
+}
+
 func logPsiphonBootstrapDiagnostics(region string) {
 	upstreamProxyURL, err := psiphonWarpProxyURL()
 	if err != nil {

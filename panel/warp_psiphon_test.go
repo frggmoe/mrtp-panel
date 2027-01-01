@@ -207,6 +207,31 @@ func TestPsiphonLocalRouteProxyDetection(t *testing.T) {
 	}
 }
 
+func TestPsiphonUpstreamDiagnosticIdentifiesStaleLocalProxy(t *testing.T) {
+	raw := `{"PropagationChannelId":"channel","SponsorId":"sponsor","TargetServerEntry":"server-entry","UpstreamProxyURL":"socks5://127.0.0.1:30003"}`
+	source, mode, host, port := psiphonUpstreamDiagnostic(raw, "")
+	if source != "custom" || mode != "stale-local-cleared" ||
+		host != "127.0.0.1" || port != 30003 {
+		t.Fatalf("unexpected stale proxy diagnostic: source=%s mode=%s host=%s port=%d",
+			source, mode, host, port)
+	}
+}
+
+func TestPsiphonUpstreamDiagnosticIdentifiesWarpAndExternal(t *testing.T) {
+	raw := `{"PropagationChannelId":"channel","SponsorId":"sponsor","TargetServerEntry":"server-entry","UpstreamProxyURL":"socks5://external-proxy.test:1080"}`
+	source, mode, host, port := psiphonUpstreamDiagnostic(raw, "socks5://127.0.0.1:32000")
+	if source != "custom" || mode != "warp" || host != "127.0.0.1" || port != 32000 {
+		t.Fatalf("unexpected WARP diagnostic: source=%s mode=%s host=%s port=%d",
+			source, mode, host, port)
+	}
+	source, mode, host, port = psiphonUpstreamDiagnostic(raw, "")
+	if source != "custom" || mode != "custom" ||
+		host != "external-proxy.test" || port != 1080 {
+		t.Fatalf("unexpected external diagnostic: source=%s mode=%s host=%s port=%d",
+			source, mode, host, port)
+	}
+}
+
 func TestPsiphonConfigRequiresBootstrapAndCountryCode(t *testing.T) {
 	raw := `{"PropagationChannelId":"channel","SponsorId":"sponsor"}`
 	if _, err := psiphonConfigForWarp(raw, "DE", t.TempDir()); err == nil {

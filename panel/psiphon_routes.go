@@ -725,6 +725,9 @@ func RunPsiphonRouteWorker() error {
 	if _, err := psiphonRegionPort(region); err != nil {
 		return writePsiphonWorkerResult(psiphonRouteWorkerOutput{Error: err.Error()})
 	}
+	configSource, upstreamMode, upstreamHost, upstreamPort := psiphonUpstreamDiagnostic(input.RawConfig, input.UpstreamProxyURL)
+	log.Printf("[Psiphon %s startup] config=%s upstream=%s host=%s port=%d",
+		region, configSource, upstreamMode, upstreamHost, upstreamPort)
 	if err := os.MkdirAll(input.DataRoot, 0700); err != nil {
 		return writePsiphonWorkerResult(psiphonRouteWorkerOutput{Error: fmt.Sprintf("создание папки Psiphon: %v", err)})
 	}
