@@ -114,6 +114,9 @@ func migratePanelDB() error {
 		if err := migratePanelDBV16(); err != nil {
 			return err
 		}
+		if err := migratePanelDBV17(); err != nil {
+			return err
+		}
 		if _, err = panelDB.Exec(`INSERT INTO schema_version (version) VALUES (?)`, dbSchemaVersion); err != nil {
 			return err
 		}
@@ -195,6 +198,11 @@ func migratePanelDB() error {
 	}
 	if ver < 16 {
 		if err := migratePanelDBV16(); err != nil {
+			return err
+		}
+	}
+	if ver < 17 {
+		if err := migratePanelDBV17(); err != nil {
 			return err
 		}
 	}

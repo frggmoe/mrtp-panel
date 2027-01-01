@@ -51,10 +51,30 @@ func Run() error {
 			log.Printf("xray stats API patch: %v", err)
 		}
 		startStatusCollector()
+		psiphonManager, err := startPsiphonRouteManager()
+		if err != nil {
+			log.Printf("Psiphon route manager: %v", err)
+		} else {
+			defer psiphonManager.Close()
+			routes, routeErr := activePsiphonUserRoutes()
+			if routeErr != nil {
+				log.Printf("Psiphon route state: %v", routeErr)
+			} else if len(routes) > 0 {
+				if err := applyPsiphonRuntimeConfig(); err != nil {
+					log.Printf("Psiphon route runtime: %v", err)
+				}
+			}
+		}
 		go func() {
 			for {
 				if err := syncProtocolXray(); err != nil {
 					log.Printf("protocol routing: %v", err)
+				}
+				psiphonRouteManagerMu.Lock()
+				manager := psiphonRoutes
+				psiphonRouteManagerMu.Unlock()
+				if manager != nil {
+					manager.StopUnused()
 				}
 				time.Sleep(3 * time.Second)
 			}
@@ -184,6 +204,7 @@ func Run() error {
 	mux.HandleFunc(api+"users/access", app.requireAuthCSRF(app.handleUserAccess))
 	mux.HandleFunc(api+"users/reset-traffic", app.requireAuthCSRF(app.handleUserResetTraffic))
 	mux.HandleFunc(api+"users/delete", app.requireAuthCSRF(app.handleUserDelete))
+	mux.HandleFunc(api+"psiphon-user-route", app.requireAuthCSRF(app.handlePsiphonUserRoute))
 	mux.HandleFunc(api+"password/main", app.requireAuthCSRF(app.handleMainPassword))
 	mux.HandleFunc(api+"password/panel", app.requireAuthCSRF(app.handlePanelPassword))
 	mux.HandleFunc(api+"xray/versions", app.requireAuthCSRF(app.handleXrayVersions))

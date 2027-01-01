@@ -147,6 +147,10 @@ func psiphonWarpRegionOptions() ([]byte, error) {
 }
 
 func psiphonConfigForWarp(raw, region, dataRoot string) ([]byte, error) {
+	return psiphonConfigForRoute(raw, region, dataRoot, 0)
+}
+
+func psiphonConfigForRoute(raw, region, dataRoot string, socksPort int) ([]byte, error) {
 	region = strings.ToUpper(strings.TrimSpace(region))
 	if !psiphonRegionRE.MatchString(region) {
 		return nil, errors.New("укажите двухбуквенный код страны ISO 3166-1, например DE")
@@ -178,9 +182,10 @@ func psiphonConfigForWarp(raw, region, dataRoot string) ([]byte, error) {
 	config.EgressRegion = region
 	config.DataRootDirectory = dataRoot
 	config.ListenInterface = ""
+	config.UseUnixDomainSockets = false
 	retryPeriod := psiphonRemoteServerListRetryPeriodMilliseconds
 	config.FetchRemoteServerListRetryPeriodMilliseconds = &retryPeriod
-	config.LocalSocksProxyPort = 0
+	config.LocalSocksProxyPort = socksPort
 	config.DisableLocalSocksProxy = false
 	config.DisableLocalHTTPProxy = true
 	config.EnableLightProxy = false
@@ -299,30 +304,45 @@ func boolPointer(value bool) *bool {
 }
 
 func verifyWarpEgressRegion(ctx context.Context, client *http.Client, region string) error {
+	_, _, err := psiphonEgressInfo(ctx, client, region)
+	return err
+}
+
+func psiphonEgressInfo(ctx context.Context, client *http.Client, region string) (string, string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, warpEgressCheckURL, nil)
 	if err != nil {
-		return err
+		return "", "", err
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("не удалось проверить страну выхода Psiphon: %w", err)
+		return "", "", fmt.Errorf("не удалось проверить страну выхода Psiphon: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("проверка страны выхода вернула HTTP %d", resp.StatusCode)
+		return "", "", fmt.Errorf("проверка страны выхода вернула HTTP %d", resp.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<10))
 	if err != nil {
-		return fmt.Errorf("чтение проверки страны выхода: %w", err)
+		return "", "", fmt.Errorf("чтение проверки страны выхода: %w", err)
 	}
+	country, ip := "", ""
 	for _, line := range strings.Split(string(body), "\n") {
-		country, ok := strings.CutPrefix(strings.TrimSpace(line), "loc=")
-		if ok && strings.EqualFold(country, strings.TrimSpace(region)) {
-			return nil
+		key, value, ok := strings.Cut(strings.TrimSpace(line), "=")
+		if !ok {
+			continue
 		}
-		if ok {
-			return fmt.Errorf("выход Psiphon определён как %s, ожидалась страна %s; WARP не зарегистрирован", country, strings.ToUpper(strings.TrimSpace(region)))
+		switch key {
+		case "loc":
+			country = value
+		case "ip":
+			ip = value
 		}
 	}
-	return errors.New("Cloudflare не сообщил страну выхода; WARP не зарегистрирован")
+	if country == "" {
+		return "", "", errors.New("Cloudflare не сообщил страну выхода Psiphon")
+	}
+	if !strings.EqualFold(country, strings.TrimSpace(region)) {
+		return country, ip, fmt.Errorf("выход Psiphon определён как %s, ожидалась страна %s", country, strings.ToUpper(strings.TrimSpace(region)))
+	}
+	return country, ip, nil
 }

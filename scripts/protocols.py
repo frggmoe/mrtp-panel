@@ -1037,6 +1037,15 @@ def protocol_ingress(name):
     return rows
 
 
+def psiphon_route_tags(db):
+    exists=db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='psiphon_user_routes'").fetchone()
+    if not exists:
+        return set()
+    return {'vpn-user-'+row[0] for row in db.execute(
+        "SELECT DISTINCT r.sub_id FROM psiphon_user_routes r JOIN wdtt_users u ON u.sub_id=r.sub_id WHERE r.region<>''"
+    )}
+
+
 def routing_snapshot(rows_by_profile):
     generated=[]; ingress=[]
     with locked():
@@ -1058,6 +1067,9 @@ def routing_snapshot(rows_by_profile):
                 row=db.execute('SELECT raw_json FROM xray_config WHERE id=1').fetchone()
                 if row and row[0]: raw=json.loads(row[0])
         wanted={tag for rule in raw.get('routing',{}).get('rules',[]) for tag in rule.get('inboundTag',[]) if '-user-' in tag}
+        if db_path.exists():
+            with sqlite3.connect(db_path,timeout=5) as db:
+                wanted.update(psiphon_route_tags(db))
         aliases=ROOT/'user-route-aliases.json'
         if aliases.exists():
             for tag,children in json.loads(aliases.read_text()).items():

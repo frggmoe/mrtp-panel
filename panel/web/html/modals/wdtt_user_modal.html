@@ -162,6 +162,34 @@
       </div>
       <a-empty v-if="!shareEntries.length" description="Сохраните пользователя, чтобы получить конфиги"></a-empty>
     </a-tab-pane>
+    <a-tab-pane v-if="userForm.sub_id && psiphonRoute.available" key="psiphon" tab="Маршрут">
+      <a-form layout="horizontal" :colon="false" :label-col="{ md: {span:8} }" :wrapper-col="{ md: {span:14} }">
+        <a-form-item label="Использовать Psiphon">
+          <a-switch v-model="psiphonRoute.enabled" :disabled="psiphonRoute.loading || psiphonRoute.saving"></a-switch>
+          <div class="text-muted" style="font-size:12px;margin-top:6px">
+            При выключении используется обычный маршрут Xray для этой подписки.
+          </div>
+        </a-form-item>
+        <a-form-item v-if="psiphonRoute.enabled" label="Страна выхода">
+          <a-select v-model="psiphonRoute.region" :loading="psiphonRoute.loading" :disabled="psiphonRoute.loading || psiphonRoute.saving || psiphonRoute.testing" placeholder="Выберите страну" :dropdown-class-name="themeSwitcher.currentTheme">
+            <a-select-option v-for="region in psiphonRoute.regions" :key="region.code" :value="region.code">[[ region.name ]] ([[ region.code ]])</a-select-option>
+          </a-select>
+        </a-form-item>
+        <a-alert
+          type="warning"
+          show-icon
+          message="Одновременно поддерживаются два региона Psiphon. TCP и DNS через DoH идут через выбранный регион; остальной UDP блокируется, чтобы не обходить его."
+          style="margin-bottom:16px"
+        ></a-alert>
+        <div v-if="psiphonRoute.testResult" class="ant-alert ant-alert-success" style="margin-bottom:16px">
+          [[ psiphonRoute.testResult ]]
+        </div>
+        <a-space>
+          <a-button type="primary" icon="save" :loading="psiphonRoute.saving" :disabled="psiphonRoute.loading || (psiphonRoute.enabled && !psiphonRoute.region)" @click="savePsiphonRoute">Сохранить и применить</a-button>
+          <a-button icon="experiment" :loading="psiphonRoute.testing" :disabled="psiphonRoute.loading || psiphonRoute.saving || !psiphonRoute.region" @click="testPsiphonRoute">Тест страны</a-button>
+        </a-space>
+      </a-form>
+    </a-tab-pane>
   </a-tabs>
 </a-modal>
 <script>
@@ -229,6 +257,7 @@
       mrttSaved: {vk:'',max:''},
       apiLink: '',
       linkSnapshot: null,
+      psiphonRoute: { available:false, enabled:false, region:'', regions:[], loading:false, saving:false, testing:false, testResult:'' },
       userForm: {
         inbounds: [],
         connections: [],
@@ -327,6 +356,7 @@
       async 'userModal.visible'(visible) {
         if(!visible){this.qrVisible='';return;}
         const form = this.userForm;
+        if (!form.sub_id && this.userModal.activeTab === 'psiphon') this.userModal.activeTab = 'main';
         this.protocolOptions = [];
         this.protocolsLoading = true;
         try {
@@ -353,6 +383,7 @@
             this.mrttSaved=Object.assign({},saved);this.mrttChoice=Object.assign({},saved);
           }
         } catch(error) {}
+        if (this.userForm.sub_id) await this.loadPsiphonRoute();
       },
       shareEntries() { this.$nextTick(()=>this.shareEntries.forEach(entry=>this.renderShareQR(entry))); },
       'userForm.unlimited'(v) {
@@ -367,6 +398,69 @@
       },
     },
     methods: {
+      async loadPsiphonRoute() {
+        const subId = this.userForm.sub_id;
+        this.psiphonRoute.loading = true;
+        this.psiphonRoute.testResult = '';
+        try {
+          const reply = await HttpUtil.get('/panel/api/psiphon-user-route?sub_id=' + encodeURIComponent(subId));
+          if (subId !== this.userForm.sub_id || !this.userModal.visible) return;
+          if (!reply.success) throw new Error(reply.msg || 'ошибка загрузки маршрута');
+          this.psiphonRoute.available = reply.obj.available !== false;
+          if (!this.psiphonRoute.available && this.userModal.activeTab === 'psiphon') this.userModal.activeTab = 'main';
+          this.psiphonRoute.enabled = !!reply.obj.enabled;
+          this.psiphonRoute.region = reply.obj.region || '';
+          this.psiphonRoute.regions = reply.obj.regions || [];
+        } catch(error) {
+          if (subId === this.userForm.sub_id) this.$message.error('Не удалось загрузить маршрут Psiphon: ' + error.message);
+        } finally {
+          if (subId === this.userForm.sub_id) this.psiphonRoute.loading = false;
+        }
+      },
+      async savePsiphonRoute() {
+        if (this.psiphonRoute.enabled && !this.psiphonRoute.region) {
+          this.$message.error('Выберите страну выхода');
+          return;
+        }
+        this.psiphonRoute.saving = true;
+        this.psiphonRoute.testResult = '';
+        try {
+          const res = await wdttFetchPost(basePath + 'panel/api/psiphon-user-route', {
+            op:'save', sub_id:this.userForm.sub_id,
+            enabled:this.psiphonRoute.enabled, region:this.psiphonRoute.region,
+          });
+          const reply = await res.json();
+          if (!reply.success) throw new Error(reply.msg || 'ошибка применения маршрута');
+          this.psiphonRoute.enabled = !!reply.obj.enabled;
+          this.psiphonRoute.region = reply.obj.region || '';
+          this.$message.success('Маршрут сохранён и применён');
+        } catch(error) {
+          this.$message.error(error.message || String(error));
+        } finally {
+          this.psiphonRoute.saving = false;
+        }
+      },
+      async testPsiphonRoute() {
+        if (!this.psiphonRoute.region) {
+          this.$message.error('Выберите страну для проверки');
+          return;
+        }
+        this.psiphonRoute.testing = true;
+        this.psiphonRoute.testResult = '';
+        try {
+          const res = await wdttFetchPost(basePath + 'panel/api/psiphon-user-route', {
+            op:'test', sub_id:this.userForm.sub_id, region:this.psiphonRoute.region,
+          });
+          const reply = await res.json();
+          if (!reply.success) throw new Error(reply.msg || 'страна недоступна');
+          const ip = reply.obj.ip ? ' · IP выхода: ' + reply.obj.ip : '';
+          this.psiphonRoute.testResult = 'Страна подтверждена: ' + reply.obj.country + ip;
+        } catch(error) {
+          this.$message.error(error.message || String(error));
+        } finally {
+          this.psiphonRoute.testing = false;
+        }
+      },
       setQRVisible(id,visible) { if(visible)this.qrVisible=id;else if(this.qrVisible===id)this.qrVisible=''; },
       openShareQR(entry) {
         this.$nextTick(()=>setTimeout(()=>this.renderShareQR(entry),60));

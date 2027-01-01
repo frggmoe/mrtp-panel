@@ -56,6 +56,66 @@ func TestSOCKSRoutingGuardsResolvedPrivateNamesAndKeepsQuotaCounters(t *testing.
 	}
 }
 
+func TestPsiphonUserRoutesSendTCPToCountryAndBlockUDPAfterGuards(t *testing.T) {
+	cfg := map[string]interface{}{
+		"outbounds": []interface{}{
+			map[string]interface{}{"tag": "direct", "protocol": "freedom"},
+		},
+		"routing": map[string]interface{}{
+			"rules": []interface{}{
+				map[string]interface{}{"inboundTag": []interface{}{"api"}, "outboundTag": "api"},
+				map[string]interface{}{"inboundTag": []interface{}{"vpn-user-test"}, "outboundTag": "wdtt-local-block"},
+				map[string]interface{}{"outboundTag": "direct"},
+			},
+		},
+	}
+	children := map[string][]string{
+		"vpn-user-test": {"vpn-wg-user-device"},
+	}
+	if err := injectPsiphonRoutes(cfg, children, []psiphonUserRoute{{SubID: "test", Region: "JP"}}); err != nil {
+		t.Fatal(err)
+	}
+	rules := cfg["routing"].(map[string]interface{})["rules"].([]interface{})
+	if rules[0].(map[string]interface{})["outboundTag"] != "api" ||
+		rules[1].(map[string]interface{})["outboundTag"] != "wdtt-local-block" {
+		t.Fatal("Psiphon rules must not precede API or private-address guards")
+	}
+	dnsRule := rules[2].(map[string]interface{})
+	if dnsRule["network"] != "udp" || dnsRule["port"] != "53" ||
+		dnsRule["outboundTag"] != "wdtt-psiphon-dns-jp" {
+		t.Fatalf("unexpected DNS route: %+v", dnsRule)
+	}
+	tcpRule := rules[3].(map[string]interface{})
+	if tcpRule["network"] != "tcp" || tcpRule["outboundTag"] != "wdtt-psiphon-jp" {
+		t.Fatalf("unexpected TCP route: %+v", tcpRule)
+	}
+	inbounds := tcpRule["inboundTag"].([]interface{})
+	if len(inbounds) != 2 || inbounds[1] != "vpn-wg-user-device" {
+		t.Fatalf("Psiphon route did not include protocol aliases: %v", inbounds)
+	}
+	udpRule := rules[4].(map[string]interface{})
+	if udpRule["network"] != "udp" || udpRule["outboundTag"] != "wdtt-psiphon-udp-block" {
+		t.Fatalf("unexpected UDP route: %+v", udpRule)
+	}
+	outbounds := cfg["outbounds"].([]interface{})
+	foundSOCKS, foundUDPBlock, foundDNS := false, false, false
+	for _, entry := range outbounds {
+		outbound := entry.(map[string]interface{})
+		switch outbound["tag"] {
+		case "wdtt-psiphon-jp":
+			foundSOCKS = outbound["protocol"] == "socks"
+		case "wdtt-psiphon-udp-block":
+			foundUDPBlock = outbound["protocol"] == "blackhole"
+		case "wdtt-psiphon-dns-jp":
+			settings := outbound["settings"].(map[string]interface{})
+			foundDNS = outbound["protocol"] == "freedom" && settings["redirect"] == "127.0.0.1:31017"
+		}
+	}
+	if !foundSOCKS || !foundUDPBlock || !foundDNS {
+		t.Fatal("expected Psiphon SOCKS, DNS-over-HTTPS redirection, and fail-closed UDP")
+	}
+}
+
 func isolateFleetPlan(t *testing.T) {
 	t.Helper()
 	previous := fleetDirectory

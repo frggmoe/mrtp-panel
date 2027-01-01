@@ -21,3 +21,11 @@ func migratePanelDBV16() error {
 	}
 	return nil
 }
+
+func migratePanelDBV17() error {
+	_, err := panelDB.Exec(`CREATE TABLE IF NOT EXISTS psiphon_user_routes (
+		sub_id TEXT PRIMARY KEY NOT NULL,
+		region TEXT NOT NULL
+	)`)
+	return err
+}

@@ -13,6 +13,13 @@ import (
 )
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == panel.PsiphonRouteWorkerArg {
+		if err := panel.RunPsiphonRouteWorker(); err != nil {
+			log.Printf("[PSIPHON] route worker: %v", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "mrtt-link" {
 		// Runtime helper: stdin {key: connect fields}, stdout {key: mrtt:// link}.
 		var input map[string]map[string]string

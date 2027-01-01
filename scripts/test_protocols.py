@@ -20,6 +20,20 @@ firewall=load('panel_firewall','panel-firewall.py')
 
 
 class ProtocolTests(unittest.TestCase):
+    def test_psiphon_routes_allocate_individual_protocol_inbounds(self):
+        db=sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        db.executescript('''
+            CREATE TABLE wdtt_users(password TEXT, sub_id TEXT);
+            CREATE TABLE psiphon_user_routes(sub_id TEXT, region TEXT);
+            INSERT INTO wdtt_users VALUES('one','user-one'),('two','user-two');
+            INSERT INTO psiphon_user_routes VALUES('user-one','JP'),('user-two','DE'),('deleted','US');
+        ''')
+        self.assertEqual(p.psiphon_route_tags(db),{'vpn-user-user-one','vpn-user-user-two'})
+        old_db=sqlite3.connect(':memory:')
+        self.addCleanup(old_db.close)
+        self.assertEqual(p.psiphon_route_tags(old_db),set())
+
     def test_tarvis_is_unambiguous_and_escapes_credentials(self):
         import urllib.parse
         cfg=dict(host='2001:db8::1',secret='owner',wg_port=56201,client_port=9000)

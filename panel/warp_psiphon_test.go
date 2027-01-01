@@ -107,6 +107,21 @@ func TestPsiphonConfigForWarpPinsRegionAndDisablesFallback(t *testing.T) {
 	}
 }
 
+func TestPsiphonRouteConfigUsesStableSOCKSPort(t *testing.T) {
+	raw := `{"PropagationChannelId":"channel","SponsorId":"sponsor","TargetServerEntry":"server-entry"}`
+	configJSON, err := psiphonConfigForRoute(raw, "jp", t.TempDir(), 30017)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config, err := psiphon.LoadConfig(configJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if config.EgressRegion != "JP" || config.LocalSocksProxyPort != 30017 {
+		t.Fatalf("unexpected route worker config: region=%q port=%d", config.EgressRegion, config.LocalSocksProxyPort)
+	}
+}
+
 func TestPsiphonConfigRequiresBootstrapAndCountryCode(t *testing.T) {
 	raw := `{"PropagationChannelId":"channel","SponsorId":"sponsor"}`
 	if _, err := psiphonConfigForWarp(raw, "DE", t.TempDir()); err == nil {
@@ -192,6 +207,7 @@ func TestVerifyWarpEgressRegionFailsClosed(t *testing.T) {
 		{name: "different country", body: "loc=US\n", want: false},
 		{name: "country missing", body: "fl=abc\n", want: false},
 	}
+
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -204,5 +220,22 @@ func TestVerifyWarpEgressRegionFailsClosed(t *testing.T) {
 				t.Fatalf("verifyWarpEgressRegion() error = %v, want success %v", err, tt.want)
 			}
 		})
+	}
+}
+
+func TestPsiphonEgressInfoReturnsCountryAndIP(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("ip=203.0.113.8\nloc=JP\n"))
+	}))
+	defer server.Close()
+	originalURL := warpEgressCheckURL
+	warpEgressCheckURL = server.URL
+	t.Cleanup(func() { warpEgressCheckURL = originalURL })
+	country, ip, err := psiphonEgressInfo(context.Background(), server.Client(), "JP")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if country != "JP" || ip != "203.0.113.8" {
+		t.Fatalf("egress info = country %q, IP %q", country, ip)
 	}
 }

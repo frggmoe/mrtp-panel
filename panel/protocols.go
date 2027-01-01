@@ -229,6 +229,9 @@ func compileProtocolRouting(raw string) (string, error) {
 		}
 		cfg["outbounds"] = append(clean, map[string]interface{}{"tag": "wdtt-local-block", "protocol": "blackhole", "settings": map[string]interface{}{}})
 	}
+	if err := injectPsiphonUserRoutes(cfg, children); err != nil {
+		return "", err
+	}
 	result, err := json.MarshalIndent(cfg, "", "  ")
 	return string(result), err
 }
