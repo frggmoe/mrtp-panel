@@ -18,11 +18,11 @@ if [[ ! -f "$SOURCE_DIR/scripts/protocols.py" ]]; then
     # One working copy, refreshed on every run; the full uninstall removes /opt/wdtt-panel.
     SOURCE_DIR=/opt/wdtt-panel/source
     install -d -m 700 /opt/wdtt-panel
-    if [[ -d "$SOURCE_DIR/.git" ]] && git -C "$SOURCE_DIR" fetch -q --depth 1 origin main; then
+    if [[ -d "$SOURCE_DIR/.git" ]] && git -C "$SOURCE_DIR" fetch -q --depth 1 origin dev; then
         git -C "$SOURCE_DIR" reset -q --hard FETCH_HEAD
     else
         rm -rf -- "$SOURCE_DIR"
-        git clone -q --depth 1 https://github.com/frggmoe/mrtp-panel.git "$SOURCE_DIR"
+        git clone -q --depth 1 --branch dev --single-branch https://github.com/frggmoe/mrtp-panel.git "$SOURCE_DIR"
     fi
     exec bash "$SOURCE_DIR/install.sh" "$@"
 fi
