@@ -176,7 +176,7 @@ func psiphonConfigForWarp(raw, region, dataRoot string) ([]byte, error) {
 	}
 	config.EgressRegion = region
 	config.DataRootDirectory = dataRoot
-	config.ListenInterface = "127.0.0.1"
+	config.ListenInterface = ""
 	config.LocalSocksProxyPort = 0
 	config.DisableLocalSocksProxy = false
 	config.DisableLocalHTTPProxy = true

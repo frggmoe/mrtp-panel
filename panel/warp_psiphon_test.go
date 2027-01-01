@@ -55,6 +55,7 @@ func TestPsiphonConfigForWarpPinsRegionAndDisablesFallback(t *testing.T) {
 		"EnablePersonalLightProxyTunnels":true,
 		"DisableLocalHTTPProxy":false,
 		"DisableLocalSocksProxy":true,
+		"ListenInterface":"any",
 		"TunnelPoolSize":4,
 		"PacketTunnelTunFileDescriptor":11,
 		"SplitTunnelOwnRegion":true,
@@ -69,7 +70,7 @@ func TestPsiphonConfigForWarpPinsRegionAndDisablesFallback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if config.EgressRegion != "DE" || config.ListenInterface != "127.0.0.1" {
+	if config.EgressRegion != "DE" || config.ListenInterface != "" {
 		t.Fatalf("unexpected tunnel config: region=%q listen=%q", config.EgressRegion, config.ListenInterface)
 	}
 	if config.EnableLightProxy || config.EnableLightProxyFallback || config.EnablePersonalLightProxyTunnels {
