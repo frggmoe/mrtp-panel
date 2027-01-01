@@ -233,8 +233,11 @@ func withPsiphonWarpClient(ctx context.Context, rawConfig, region string, action
 		nil,
 		nil,
 	)
-	if err != nil {
-		return fmt.Errorf("Psiphon не подключился к стране %s: %w", strings.ToUpper(strings.TrimSpace(region)), err)
+	if startErr := psiphonTunnelStartError(tunnel, err, region); startErr != nil {
+		if tunnel != nil {
+			tunnel.Stop()
+		}
+		return startErr
 	}
 	defer tunnel.Stop()
 	if tunnel.SOCKSProxyPort < 1 || tunnel.SOCKSProxyPort > 65535 {
@@ -257,6 +260,16 @@ func withPsiphonWarpClient(ctx context.Context, rawConfig, region string, action
 		return err
 	}
 	return action(client)
+}
+
+func psiphonTunnelStartError(tunnel *clientlib.PsiphonTunnel, err error, region string) error {
+	if err != nil {
+		return fmt.Errorf("Psiphon не подключился к стране %s: %w", strings.ToUpper(strings.TrimSpace(region)), err)
+	}
+	if tunnel == nil {
+		return errors.New("Psiphon не вернул туннель")
+	}
+	return nil
 }
 
 func boolPointer(value bool) *bool {

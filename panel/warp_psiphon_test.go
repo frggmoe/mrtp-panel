@@ -3,12 +3,24 @@ package panel
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/Psiphon-Labs/psiphon-tunnel-core/psiphon"
 )
+
+func TestPsiphonTunnelStartErrorHandlesNilTunnel(t *testing.T) {
+	err := psiphonTunnelStartError(nil, errors.New("clientlib: StartTunnel called multiple times"), "US")
+	if err == nil || !strings.Contains(err.Error(), "US") {
+		t.Fatalf("expected a region-specific start error, got %v", err)
+	}
+	if err := psiphonTunnelStartError(nil, nil, "US"); err == nil {
+		t.Fatal("expected a missing tunnel to return an error")
+	}
+}
 
 func TestPsiphonDefaultBootstrapIsComplete(t *testing.T) {
 	raw, err := psiphonConfigForWarp("", "DE", t.TempDir())
