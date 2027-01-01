@@ -43,6 +43,17 @@ func TestPsiphonDefaultBootstrapIsComplete(t *testing.T) {
 		t.Fatalf("built-in Psiphon server sources are incomplete: remote=%d obfuscated=%d",
 			len(config.RemoteServerListURLs), len(config.ObfuscatedServerListRootURLs))
 	}
+	if config.FetchRemoteServerListRetryPeriodMilliseconds == nil ||
+		*config.FetchRemoteServerListRetryPeriodMilliseconds != psiphonRemoteServerListRetryPeriodMilliseconds {
+		t.Fatal("expected Psiphon server-list retries to use the configured short interval")
+	}
+	for _, sources := range [][]string{psiphonRemoteServerListURLs, psiphonObfuscatedServerListURLs} {
+		for _, source := range sources {
+			if strings.Contains(source, "herbxdiiincorporated.com") {
+				t.Fatalf("known unavailable Psiphon source is configured: %s", source)
+			}
+		}
+	}
 }
 
 func TestPsiphonConfigForWarpPinsRegionAndDisablesFallback(t *testing.T) {
@@ -56,6 +67,7 @@ func TestPsiphonConfigForWarpPinsRegionAndDisablesFallback(t *testing.T) {
 		"DisableLocalHTTPProxy":false,
 		"DisableLocalSocksProxy":true,
 		"ListenInterface":"any",
+		"FetchRemoteServerListRetryPeriodMilliseconds":30000,
 		"TunnelPoolSize":4,
 		"PacketTunnelTunFileDescriptor":11,
 		"SplitTunnelOwnRegion":true,
@@ -72,6 +84,10 @@ func TestPsiphonConfigForWarpPinsRegionAndDisablesFallback(t *testing.T) {
 	}
 	if config.EgressRegion != "DE" || config.ListenInterface != "" {
 		t.Fatalf("unexpected tunnel config: region=%q listen=%q", config.EgressRegion, config.ListenInterface)
+	}
+	if config.FetchRemoteServerListRetryPeriodMilliseconds == nil ||
+		*config.FetchRemoteServerListRetryPeriodMilliseconds != psiphonRemoteServerListRetryPeriodMilliseconds {
+		t.Fatal("Psiphon server-list retry period must be capped for WARP registration")
 	}
 	if config.EnableLightProxy || config.EnableLightProxyFallback || config.EnablePersonalLightProxyTunnels {
 		t.Fatal("Psiphon light-proxy fallback must be disabled for country-pinned registration")

@@ -22,6 +22,9 @@ import (
 
 const maxPsiphonConfigBytes = 256 << 10
 
+const psiphonRemoteServerListRetryPeriodMilliseconds = 5000
+const psiphonWarpTunnelStartTimeoutSeconds = 45
+
 // Keep the Psiphon client IDs, signed-list key, entry key, and exchange key in sync.
 const (
 	psiphonPropagationChannelID = "92AACC5BABE0944C"
@@ -70,13 +73,11 @@ var (
 	psiphonRemoteServerListURLs = []string{
 		"https://s3.amazonaws.com/psiphon/web/mjr4-p23r-puwl/server_list_compressed",
 		"https://www.blogsfmcancercitizen.com/web/mjr4-p23r-puwl/server_list_compressed",
-		"https://www.herbxdiiincorporated.com/web/mjr4-p23r-puwl/server_list_compressed",
 		"https://www.xydiamonddbexpert.com/web/mjr4-p23r-puwl/server_list_compressed",
 	}
 	psiphonObfuscatedServerListURLs = []string{
 		"https://s3.amazonaws.com/psiphon/web/mjr4-p23r-puwl/osl",
 		"https://www.blogsfmcancercitizen.com/web/mjr4-p23r-puwl/osl",
-		"https://www.herbxdiiincorporated.com/web/mjr4-p23r-puwl/osl",
 		"https://www.xydiamonddbexpert.com/web/mjr4-p23r-puwl/osl",
 	}
 )
@@ -177,6 +178,8 @@ func psiphonConfigForWarp(raw, region, dataRoot string) ([]byte, error) {
 	config.EgressRegion = region
 	config.DataRootDirectory = dataRoot
 	config.ListenInterface = ""
+	retryPeriod := psiphonRemoteServerListRetryPeriodMilliseconds
+	config.FetchRemoteServerListRetryPeriodMilliseconds = &retryPeriod
 	config.LocalSocksProxyPort = 0
 	config.DisableLocalSocksProxy = false
 	config.DisableLocalHTTPProxy = true
@@ -216,7 +219,7 @@ func withPsiphonWarpClient(ctx context.Context, rawConfig, region string, action
 	if err != nil {
 		return err
 	}
-	startTimeout := 90
+	startTimeout := psiphonWarpTunnelStartTimeoutSeconds
 	networkID := "UNKNOWN"
 	platform := "Linux"
 	tunnelCtx, cancel := context.WithTimeout(ctx, time.Duration(startTimeout)*time.Second)
