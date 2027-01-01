@@ -88,6 +88,25 @@ func TestPsiphonConfigRequiresBootstrapAndCountryCode(t *testing.T) {
 	}
 }
 
+func TestPsiphonAdditionalRegionsAreAccepted(t *testing.T) {
+	raw := `{"PropagationChannelId":"channel","SponsorId":"sponsor","TargetServerEntry":"server-entry"}`
+	for _, region := range []string{"AU", "BE", "CA", "DK", "FI", "FR", "ID", "IN", "JP", "RS", "SE", "SG"} {
+		t.Run(region, func(t *testing.T) {
+			configJSON, err := psiphonConfigForWarp(raw, region, t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			config, err := psiphon.LoadConfig(configJSON)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if config.EgressRegion != region {
+				t.Fatalf("expected egress region %q, got %q", region, config.EgressRegion)
+			}
+		})
+	}
+}
+
 func TestPsiphonRegionOptionsAreJson(t *testing.T) {
 	data, err := psiphonWarpRegionOptions()
 	if err != nil {
@@ -97,13 +116,34 @@ func TestPsiphonRegionOptionsAreJson(t *testing.T) {
 	if err := json.Unmarshal(data, &regions); err != nil {
 		t.Fatal(err)
 	}
+	expectedAdditionalRegions := map[string]string{
+		"AU": "Австралия",
+		"BE": "Бельгия",
+		"CA": "Канада",
+		"DK": "Дания",
+		"FI": "Финляндия",
+		"FR": "Франция",
+		"ID": "Индонезия",
+		"IN": "Индия",
+		"JP": "Япония",
+		"RS": "Сербия",
+		"SE": "Швеция",
+		"SG": "Сингапур",
+	}
 	foundGermany, foundUS := false, false
+	foundRegions := make(map[string]string, len(regions))
 	for _, region := range regions {
 		foundGermany = foundGermany || region.Code == "DE"
 		foundUS = foundUS || region.Code == "US"
+		foundRegions[region.Code] = region.Name
 	}
 	if !foundGermany || !foundUS {
 		t.Fatalf("expected supported region options to include DE and US: %+v", regions)
+	}
+	for code, name := range expectedAdditionalRegions {
+		if foundRegions[code] != name {
+			t.Errorf("expected region %s to be named %q, got %q", code, name, foundRegions[code])
+		}
 	}
 }
 
