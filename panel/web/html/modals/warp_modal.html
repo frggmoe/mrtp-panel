@@ -3,16 +3,16 @@
          :confirm-loading="warpModal.confirmLoading" :closable="true" :mask-closable="true"
          :footer="null" :class="themeSwitcher.currentTheme">
     <a-collapse :style="{ margin: '0 0 10px' }">
-        <a-collapse-panel header="Psiphon country routing">
-            <p>The built-in Psiphon bootstrap is used by default. Paste a custom client config only if needed; leaving this field blank restores the built-in bootstrap.</p>
+        <a-collapse-panel header="Маршрутизация Psiphon через выбранную страну">
+            <p>По умолчанию используется встроенная конфигурация Psiphon. При необходимости вставьте пользовательскую конфигурацию клиента. Если оставить поле пустым, будет использоваться встроенная конфигурация.</p>
             <a-textarea v-model="warpModal.psiphonConfig" :rows="6"></a-textarea>
-            <a-button @click="savePsiphonConfig" :loading="warpModal.confirmLoading">Save custom config / use built-in</a-button>
+            <a-button @click="savePsiphonConfig" :loading="warpModal.confirmLoading">Сохранить конфигурацию (или использовать встроенную)</a-button>
         </a-collapse-panel>
     </a-collapse>
     <template v-if="ObjectUtil.isEmpty(warpModal.warpData)">
         <a-space direction="vertical">
-            <a-button icon="api" @click="register()" :loading="warpModal.confirmLoading">{{ i18n "create" }} directly</a-button>
-            <a-select v-model="warpModal.psiphonRegion" placeholder="Select Psiphon country" style="min-width: 260px">
+            <a-button icon="api" @click="register()" :loading="warpModal.confirmLoading">Создать напрямую</a-button>
+            <a-select v-model="warpModal.psiphonRegion" placeholder="Выберите страну выхода Psiphon" style="min-width: 260px">
                 <a-select-option v-for="region in warpModal.psiphonRegions" :key="region.code" :value="region.code">
                     [[ region.name ]] ([[ region.code ]])
                 </a-select-option>

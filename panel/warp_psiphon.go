@@ -36,21 +36,21 @@ type psiphonWarpRegion struct {
 }
 
 var psiphonWarpRegions = []psiphonWarpRegion{
-	{Code: "AT", Name: "Austria"},
-	{Code: "BR", Name: "Brazil"},
-	{Code: "CH", Name: "Switzerland"},
-	{Code: "CZ", Name: "Czechia"},
-	{Code: "DE", Name: "Germany"},
-	{Code: "ES", Name: "Spain"},
-	{Code: "GB", Name: "United Kingdom"},
-	{Code: "IE", Name: "Ireland"},
-	{Code: "IT", Name: "Italy"},
-	{Code: "LT", Name: "Lithuania"},
-	{Code: "NL", Name: "Netherlands"},
-	{Code: "NO", Name: "Norway"},
-	{Code: "PL", Name: "Poland"},
-	{Code: "RO", Name: "Romania"},
-	{Code: "US", Name: "United States"},
+	{Code: "AT", Name: "Австрия"},
+	{Code: "BR", Name: "Бразилия"},
+	{Code: "CH", Name: "Швейцария"},
+	{Code: "CZ", Name: "Чехия"},
+	{Code: "DE", Name: "Германия"},
+	{Code: "ES", Name: "Испания"},
+	{Code: "GB", Name: "Великобритания"},
+	{Code: "IE", Name: "Ирландия"},
+	{Code: "IT", Name: "Италия"},
+	{Code: "LT", Name: "Литва"},
+	{Code: "NL", Name: "Нидерланды"},
+	{Code: "NO", Name: "Норвегия"},
+	{Code: "PL", Name: "Польша"},
+	{Code: "RO", Name: "Румыния"},
+	{Code: "US", Name: "США"},
 }
 
 var (
