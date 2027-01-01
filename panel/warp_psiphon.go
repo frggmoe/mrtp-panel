@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -193,6 +194,8 @@ func psiphonConfigForRouteWithUpstream(raw, region, dataRoot string, socksPort i
 	config.ListenInterface = ""
 	if upstreamProxyURL != "" {
 		config.UpstreamProxyURL = upstreamProxyURL
+	} else if isPsiphonLocalRouteProxy(config.UpstreamProxyURL) {
+		config.UpstreamProxyURL = ""
 	}
 	config.UseUnixDomainSockets = false
 	retryPeriod := psiphonRemoteServerListRetryPeriodMilliseconds
@@ -325,6 +328,24 @@ func sanitizePsiphonNotice(message string) string {
 	})
 	message = psiphonNoticePathRE.ReplaceAllString(message, "[путь скрыт]")
 	return message
+}
+
+func isPsiphonLocalRouteProxy(rawURL string) bool {
+	parsed, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || parsed.Hostname() == "" {
+		return false
+	}
+	host := strings.TrimSuffix(strings.ToLower(parsed.Hostname()), ".")
+	ip := net.ParseIP(host)
+	isLoopback := host == "localhost" || (ip != nil && ip.IsLoopback())
+	if !isLoopback {
+		return false
+	}
+	port, err := strconv.Atoi(parsed.Port())
+	if err != nil {
+		return false
+	}
+	return port >= psiphonRoutePortBase && port < psiphonRoutePortBase+len(psiphonWarpRegions)
 }
 
 func logPsiphonBootstrapDiagnostics(region string) {

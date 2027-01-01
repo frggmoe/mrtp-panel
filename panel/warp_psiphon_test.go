@@ -156,6 +156,57 @@ func TestPsiphonRouteConfigUsesWarpUpstreamProxy(t *testing.T) {
 	}
 }
 
+func TestPsiphonRouteConfigClearsStaleUpstreamWithoutWarp(t *testing.T) {
+	raw := `{"PropagationChannelId":"channel","SponsorId":"sponsor","TargetServerEntry":"server-entry","UpstreamProxyURL":"socks5://127.0.0.1:30003"}`
+	configJSON, err := psiphonConfigForRouteWithUpstream(raw, "jp", t.TempDir(), 30017, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	config, err := psiphon.LoadConfig(configJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if config.UpstreamProxyURL != "" {
+		t.Fatalf("stale upstream proxy remained without Xray WARP: %q", config.UpstreamProxyURL)
+	}
+}
+
+func TestPsiphonRouteConfigPreservesExternalUpstreamWithoutWarp(t *testing.T) {
+	raw := `{"PropagationChannelId":"channel","SponsorId":"sponsor","TargetServerEntry":"server-entry","UpstreamProxyURL":"socks5://external-proxy.test:1080"}`
+	configJSON, err := psiphonConfigForRouteWithUpstream(raw, "jp", t.TempDir(), 30017, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	config, err := psiphon.LoadConfig(configJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if config.UpstreamProxyURL != "socks5://external-proxy.test:1080" {
+		t.Fatalf("external upstream proxy was not preserved: %q", config.UpstreamProxyURL)
+	}
+}
+
+func TestPsiphonLocalRouteProxyDetection(t *testing.T) {
+	for _, rawURL := range []string{
+		"socks5://127.0.0.1:30003",
+		"socks5h://localhost:30017",
+		"http://[::1]:30000",
+	} {
+		if !isPsiphonLocalRouteProxy(rawURL) {
+			t.Fatalf("expected local Psiphon route proxy to be detected: %s", rawURL)
+		}
+	}
+	for _, rawURL := range []string{
+		"socks5://external-proxy.test:1080",
+		"socks5://127.0.0.1:32000",
+		"socks5://127.0.0.1:31017",
+	} {
+		if isPsiphonLocalRouteProxy(rawURL) {
+			t.Fatalf("unexpected local Psiphon route proxy: %s", rawURL)
+		}
+	}
+}
+
 func TestPsiphonConfigRequiresBootstrapAndCountryCode(t *testing.T) {
 	raw := `{"PropagationChannelId":"channel","SponsorId":"sponsor"}`
 	if _, err := psiphonConfigForWarp(raw, "DE", t.TempDir()); err == nil {
