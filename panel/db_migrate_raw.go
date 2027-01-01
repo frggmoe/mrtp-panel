@@ -29,3 +29,11 @@ func migratePanelDBV17() error {
 	)`)
 	return err
 }
+
+func migratePanelDBV18() error {
+	_, err := panelDB.Exec(`ALTER TABLE psiphon_user_routes ADD COLUMN fallback_direct INTEGER NOT NULL DEFAULT 0`)
+	if err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
+		return err
+	}
+	return nil
+}

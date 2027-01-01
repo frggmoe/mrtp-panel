@@ -175,6 +175,12 @@
             <a-select-option v-for="region in psiphonRoute.regions" :key="region.code" :value="region.code">[[ region.name ]] ([[ region.code ]])</a-select-option>
           </a-select>
         </a-form-item>
+        <a-form-item v-if="psiphonRoute.enabled" label="При отказе Psiphon">
+          <a-switch v-model="psiphonRoute.fallback_direct" :disabled="psiphonRoute.loading || psiphonRoute.saving"></a-switch>
+          <div class="text-muted" style="font-size:12px;margin-top:6px">
+            Если включено, при недоступности выбранного региона трафик клиента пойдёт по обычному маршруту Xray.
+          </div>
+        </a-form-item>
         <a-alert
           type="warning"
           show-icon
@@ -257,7 +263,7 @@
       mrttSaved: {vk:'',max:''},
       apiLink: '',
       linkSnapshot: null,
-      psiphonRoute: { available:false, enabled:false, region:'', regions:[], loading:false, saving:false, testing:false, testResult:'' },
+      psiphonRoute: { available:false, enabled:false, region:'', fallback_direct:false, regions:[], loading:false, saving:false, testing:false, testResult:'' },
       userForm: {
         inbounds: [],
         connections: [],
@@ -410,6 +416,7 @@
           if (!this.psiphonRoute.available && this.userModal.activeTab === 'psiphon') this.userModal.activeTab = 'main';
           this.psiphonRoute.enabled = !!reply.obj.enabled;
           this.psiphonRoute.region = reply.obj.region || '';
+          this.psiphonRoute.fallback_direct = !!reply.obj.fallback_direct;
           this.psiphonRoute.regions = reply.obj.regions || [];
         } catch(error) {
           if (subId === this.userForm.sub_id) this.$message.error('Не удалось загрузить маршрут Psiphon: ' + error.message);
@@ -428,11 +435,13 @@
           const res = await wdttFetchPost(basePath + 'panel/api/psiphon-user-route', {
             op:'save', sub_id:this.userForm.sub_id,
             enabled:this.psiphonRoute.enabled, region:this.psiphonRoute.region,
+            fallback_direct:this.psiphonRoute.fallback_direct,
           });
           const reply = await res.json();
           if (!reply.success) throw new Error(reply.msg || 'ошибка применения маршрута');
           this.psiphonRoute.enabled = !!reply.obj.enabled;
           this.psiphonRoute.region = reply.obj.region || '';
+          this.psiphonRoute.fallback_direct = !!reply.obj.fallback_direct;
           this.$message.success('Маршрут сохранён и применён');
         } catch(error) {
           this.$message.error(error.message || String(error));

@@ -13,6 +13,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Psiphon-Labs/psiphon-tunnel-core/psiphon"
@@ -83,9 +84,11 @@ var (
 )
 
 var (
-	psiphonTunnelGate  = make(chan struct{}, 1)
-	psiphonRegionRE    = regexp.MustCompile(`^[A-Z]{2}$`)
-	warpEgressCheckURL = "https://www.cloudflare.com/cdn-cgi/trace"
+	psiphonTunnelGate   = make(chan struct{}, 1)
+	psiphonRegionRE     = regexp.MustCompile(`^[A-Z]{2}$`)
+	psiphonNoticeURLRE  = regexp.MustCompile(`https?://[^\s"'<>]+`)
+	psiphonNoticePathRE = regexp.MustCompile(`(?:[A-Za-z]:\\|/)[^\s"'<>]+`)
+	warpEgressCheckURL  = "https://www.cloudflare.com/cdn-cgi/trace"
 )
 
 func validatePsiphonConfig(raw string) error {
@@ -277,6 +280,9 @@ func withPsiphonWarpClient(ctx context.Context, rawConfig, region string, action
 
 func psiphonTunnelStartError(tunnel *psiphonclient.PsiphonTunnel, err error, region string) error {
 	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return fmt.Errorf("истекло время ожидания запуска Psiphon в регионе %s (%d секунд)", strings.ToUpper(strings.TrimSpace(region)), psiphonWarpTunnelStartTimeoutSeconds)
+		}
 		return fmt.Errorf("Psiphon не подключился к стране %s: %w", strings.ToUpper(strings.TrimSpace(region)), err)
 	}
 	if tunnel == nil {
@@ -293,10 +299,96 @@ func logPsiphonNotice(region string, event psiphonclient.NoticeEvent) {
 	if !ok || strings.TrimSpace(message) == "" {
 		return
 	}
+	message = sanitizePsiphonNotice(message)
+	log.Printf("[Psiphon %s %s] %q", region, event.Type, message)
+}
+
+func sanitizePsiphonNotice(message string) string {
 	if len(message) > 1024 {
 		message = message[:1024] + "..."
 	}
-	log.Printf("[Psiphon %s %s] %q", region, event.Type, message)
+	message = psiphonNoticeURLRE.ReplaceAllString(message, "[URL скрыт]")
+	message = psiphonNoticePathRE.ReplaceAllString(message, "[путь скрыт]")
+	return message
+}
+
+func logPsiphonBootstrapDiagnostics(region string) {
+	type source struct {
+		kind string
+		url  string
+	}
+	sources := make([]source, 0, len(psiphonRemoteServerListURLs)+len(psiphonObfuscatedServerListURLs))
+	for _, rawURL := range psiphonRemoteServerListURLs {
+		sources = append(sources, source{kind: "server-list", url: rawURL})
+	}
+	for _, rawURL := range psiphonObfuscatedServerListURLs {
+		sources = append(sources, source{kind: "obfuscated-list", url: rawURL})
+	}
+	type result struct {
+		source     source
+		status     int
+		bytesRead  int64
+		duration   time.Duration
+		errorClass string
+	}
+	results := make(chan result, len(sources))
+	var workers sync.WaitGroup
+	for _, item := range sources {
+		item := item
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			started := time.Now()
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, item.url, nil)
+			if err != nil {
+				results <- result{source: item, duration: time.Since(started), errorClass: "invalid_request"}
+				return
+			}
+			client := &http.Client{
+				CheckRedirect: func(*http.Request, []*http.Request) error {
+					return http.ErrUseLastResponse
+				},
+			}
+			resp, err := client.Do(req)
+			if err != nil {
+				class := "request_error"
+				if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+					class = "timeout"
+				} else if errors.Is(err, io.EOF) {
+					class = "eof"
+				}
+				results <- result{source: item, duration: time.Since(started), errorClass: class}
+				return
+			}
+			defer resp.Body.Close()
+			read, readErr := io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
+			class := "ok"
+			if readErr != nil {
+				class = "read_error"
+				if errors.Is(readErr, io.EOF) {
+					class = "eof"
+				}
+			} else if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+				class = "redirect_not_followed"
+			} else if resp.StatusCode < 200 || resp.StatusCode >= 400 {
+				class = "http_error"
+			}
+			results <- result{source: item, status: resp.StatusCode, bytesRead: read, duration: time.Since(started), errorClass: class}
+		}()
+	}
+	workers.Wait()
+	close(results)
+	for item := range results {
+		host := ""
+		if parsed, err := url.Parse(item.source.url); err == nil {
+			host = parsed.Hostname()
+		}
+		log.Printf("[Psiphon bootstrap] region=%s source=%s host=%s http_status=%d bytes_read=%d duration_ms=%d result=%s",
+			strings.ToUpper(strings.TrimSpace(region)), item.source.kind, host, item.status, item.bytesRead,
+			item.duration.Milliseconds(), item.errorClass)
+	}
 }
 
 func boolPointer(value bool) *bool {

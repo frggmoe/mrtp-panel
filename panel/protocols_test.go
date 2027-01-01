@@ -2,6 +2,7 @@ package panel
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -113,6 +114,50 @@ func TestPsiphonUserRoutesSendTCPToCountryAndBlockUDPAfterGuards(t *testing.T) {
 	}
 	if !foundSOCKS || !foundUDPBlock || !foundDNS {
 		t.Fatal("expected Psiphon SOCKS, DNS-over-HTTPS redirection, and fail-closed UDP")
+	}
+}
+
+func TestPsiphonFallbackKeepsDefaultRouteUntilWorkerIsHealthy(t *testing.T) {
+	newConfig := func() map[string]interface{} {
+		return map[string]interface{}{
+			"outbounds": []interface{}{
+				map[string]interface{}{"tag": "direct", "protocol": "freedom"},
+				map[string]interface{}{"tag": "wdtt-psiphon-jp", "protocol": "socks"},
+			},
+			"routing": map[string]interface{}{
+				"rules": []interface{}{
+					map[string]interface{}{"inboundTag": []interface{}{"api"}, "outboundTag": "api"},
+					map[string]interface{}{"inboundTag": []interface{}{"vpn-user-test"}, "outboundTag": "wdtt-local-block"},
+					map[string]interface{}{"inboundTag": []interface{}{"vpn-user-test"}, "outboundTag": "wdtt-psiphon-jp"},
+					map[string]interface{}{"outboundTag": "direct"},
+				},
+			},
+		}
+	}
+	route := psiphonUserRoute{SubID: "test", Region: "JP", FallbackDirect: true}
+
+	cfg := newConfig()
+	if err := injectPsiphonRoutes(cfg, nil, []psiphonUserRoute{route}); err != nil {
+		t.Fatal(err)
+	}
+	rules := cfg["routing"].(map[string]interface{})["rules"].([]interface{})
+	if len(rules) != 3 || rules[2].(map[string]interface{})["outboundTag"] != "direct" {
+		t.Fatalf("inactive worker should preserve the user's ordinary route: %+v", rules)
+	}
+	for _, outbound := range cfg["outbounds"].([]interface{}) {
+		if strings.HasPrefix(outbound.(map[string]interface{})["tag"].(string), "wdtt-psiphon-") {
+			t.Fatal("inactive fallback route should not keep Psiphon outbounds")
+		}
+	}
+
+	cfg = newConfig()
+	route.WorkerActive = true
+	if err := injectPsiphonRoutes(cfg, nil, []psiphonUserRoute{route}); err != nil {
+		t.Fatal(err)
+	}
+	rules = cfg["routing"].(map[string]interface{})["rules"].([]interface{})
+	if rules[2].(map[string]interface{})["outboundTag"] != "wdtt-psiphon-dns-jp" {
+		t.Fatalf("healthy worker should restore Psiphon routing: %+v", rules)
 	}
 }
 

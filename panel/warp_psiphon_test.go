@@ -22,6 +22,22 @@ func TestPsiphonTunnelStartErrorHandlesNilTunnel(t *testing.T) {
 	}
 }
 
+func TestPsiphonTunnelStartErrorExplainsTimeout(t *testing.T) {
+	err := psiphonTunnelStartError(nil, context.DeadlineExceeded, "CA")
+	if err == nil || !strings.Contains(err.Error(), "ожидания запуска") || !strings.Contains(err.Error(), "CA") {
+		t.Fatalf("expected an explicit region-specific timeout, got %v", err)
+	}
+}
+
+func TestSanitizePsiphonNoticeHidesURLsAndPaths(t *testing.T) {
+	message := sanitizePsiphonNotice(`fetch https://example.test/private/path?token=secret failed at /var/lib/psiphon/cache`)
+	if strings.Contains(message, "example.test") || strings.Contains(message, "secret") ||
+		strings.Contains(message, "/var/lib/psiphon") || !strings.Contains(message, "[URL скрыт]") ||
+		!strings.Contains(message, "[путь скрыт]") {
+		t.Fatalf("expected URLs and local paths to be redacted, got %q", message)
+	}
+}
+
 func TestPsiphonDefaultBootstrapIsComplete(t *testing.T) {
 	raw, err := psiphonConfigForWarp("", "DE", t.TempDir())
 	if err != nil {

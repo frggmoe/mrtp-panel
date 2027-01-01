@@ -34,11 +34,16 @@ const (
 	psiphonRouteMaxWorkers         = 2
 	psiphonDoHEndpoint             = "https://cloudflare-dns.com/dns-query"
 	psiphonRouteWorkerReadyTimeout = 90 * time.Second
+	psiphonRouteHealthInterval     = 30 * time.Second
+	psiphonRouteHealthTimeout      = 15 * time.Second
+	psiphonRouteHealthFailures     = 2
 )
 
 type psiphonUserRoute struct {
-	SubID  string `json:"sub_id"`
-	Region string `json:"region"`
+	SubID          string `json:"sub_id"`
+	Region         string `json:"region"`
+	FallbackDirect bool   `json:"fallback_direct"`
+	WorkerActive   bool   `json:"-"`
 }
 
 type psiphonRouteWorkerInput struct {
@@ -107,7 +112,7 @@ func activePsiphonUserRoutes() ([]psiphonUserRoute, error) {
 	if panelDB == nil {
 		return nil, nil
 	}
-	rows, err := panelDB.Query(`SELECT DISTINCT r.sub_id,r.region
+	rows, err := panelDB.Query(`SELECT DISTINCT r.sub_id,r.region,r.fallback_direct
 		FROM psiphon_user_routes r
 		JOIN wdtt_users u ON u.sub_id=r.sub_id
 		WHERE r.region<>''`)
@@ -118,7 +123,7 @@ func activePsiphonUserRoutes() ([]psiphonUserRoute, error) {
 	routes := []psiphonUserRoute{}
 	for rows.Next() {
 		var route psiphonUserRoute
-		if err := rows.Scan(&route.SubID, &route.Region); err != nil {
+		if err := rows.Scan(&route.SubID, &route.Region, &route.FallbackDirect); err != nil {
 			return nil, err
 		}
 		route.Region = strings.ToUpper(strings.TrimSpace(route.Region))
@@ -151,6 +156,22 @@ func psiphonRouteConfigured(region string) bool {
 		}
 	}
 	return false
+}
+
+func refreshPsiphonFallbackRoutes(region string) {
+	routes, err := activePsiphonUserRoutes()
+	if err != nil {
+		log.Printf("Psiphon fallback route state: %v", err)
+		return
+	}
+	for _, route := range routes {
+		if strings.EqualFold(route.Region, region) && route.FallbackDirect {
+			if err := applyPsiphonRuntimeConfig(); err != nil {
+				log.Printf("Psiphon fallback route update for %s: %v", region, err)
+			}
+			return
+		}
+	}
 }
 
 func newPsiphonRouteManager() *psiphonRouteManager {
@@ -250,15 +271,12 @@ func (m *psiphonRouteManager) EnsureRegion(region string) error {
 
 func (m *psiphonRouteManager) runWorker(worker *psiphonRouteWorker, port int) {
 	firstAttempt := true
+	diagnosticsLogged := false
 	backoff := 5 * time.Second
 	for {
 		proc, err := launchPsiphonRouteWorker(worker.ctx, worker.region, port, "persistent")
 		if err == nil {
-			m.mu.Lock()
-			if m.workers[worker.region] == worker {
-				worker.active = true
-			}
-			m.mu.Unlock()
+			m.setWorkerActive(worker, true)
 		}
 		if firstAttempt {
 			worker.err = err
@@ -270,6 +288,10 @@ func (m *psiphonRouteManager) runWorker(worker *psiphonRouteWorker, port int) {
 			}
 		}
 		if err != nil {
+			if !diagnosticsLogged {
+				diagnosticsLogged = true
+				go logPsiphonBootstrapDiagnostics(worker.region)
+			}
 			log.Printf("Psiphon worker %s: %v", worker.region, err)
 			if !psiphonRouteConfigured(worker.region) {
 				m.removeWorker(worker)
@@ -285,24 +307,14 @@ func (m *psiphonRouteManager) runWorker(worker *psiphonRouteWorker, port int) {
 			continue
 		}
 		backoff = 5 * time.Second
-		select {
-		case err := <-proc.done:
-			m.mu.Lock()
-			worker.active = false
-			m.mu.Unlock()
-			if worker.ctx.Err() != nil {
-				m.removeWorker(worker)
-				return
-			}
-			log.Printf("Psiphon worker %s exited: %v", worker.region, err)
-		case <-worker.ctx.Done():
+		err = m.waitForWorker(worker, proc, port)
+		if worker.ctx.Err() != nil {
 			stopPsiphonRouteProcess(proc)
-			m.mu.Lock()
-			worker.active = false
-			m.mu.Unlock()
 			m.removeWorker(worker)
 			return
 		}
+		m.setWorkerActive(worker, false)
+		log.Printf("Psiphon worker %s exited: %v", worker.region, err)
 		if !psiphonRouteConfigured(worker.region) {
 			m.removeWorker(worker)
 			return
@@ -313,6 +325,58 @@ func (m *psiphonRouteManager) runWorker(worker *psiphonRouteWorker, port int) {
 		}
 		if backoff < time.Minute {
 			backoff *= 2
+		}
+	}
+}
+
+func (m *psiphonRouteManager) setWorkerActive(worker *psiphonRouteWorker, active bool) {
+	m.mu.Lock()
+	changed := false
+	if m.workers[worker.region] == worker && worker.active != active {
+		worker.active = active
+		changed = true
+	}
+	m.mu.Unlock()
+	if changed {
+		refreshPsiphonFallbackRoutes(worker.region)
+	}
+}
+
+func (m *psiphonRouteManager) waitForWorker(worker *psiphonRouteWorker, proc *psiphonRouteProcess, port int) error {
+	ticker := time.NewTicker(psiphonRouteHealthInterval)
+	defer ticker.Stop()
+	failures := 0
+	restartRequested := false
+	for {
+		select {
+		case err := <-proc.done:
+			return err
+		case <-worker.ctx.Done():
+			return worker.ctx.Err()
+		case <-ticker.C:
+			ctx, cancel := context.WithTimeout(worker.ctx, psiphonRouteHealthTimeout)
+			_, _, err := probePsiphonSocks(ctx, port, worker.region)
+			cancel()
+			if err == nil {
+				failures = 0
+				m.setWorkerActive(worker, true)
+				continue
+			}
+			failures++
+			if failures < psiphonRouteHealthFailures {
+				continue
+			}
+			m.setWorkerActive(worker, false)
+			if restartRequested {
+				continue
+			}
+			restartRequested = true
+			log.Printf("Psiphon worker %s health check failed; restarting tunnel", worker.region)
+			if proc.cmd.Process != nil {
+				if killErr := proc.cmd.Process.Kill(); killErr != nil && !errors.Is(killErr, os.ErrProcessDone) {
+					log.Printf("Psiphon worker %s restart request failed: %v", worker.region, killErr)
+				}
+			}
 		}
 	}
 }
@@ -554,9 +618,8 @@ func RunPsiphonRouteWorker() error {
 	if err != nil {
 		return writePsiphonWorkerResult(psiphonRouteWorkerOutput{Error: err.Error()})
 	}
-	lifecycleCtx, cancel := context.WithCancel(context.Background())
+	lifecycleCtx, cancel := context.WithTimeout(context.Background(), time.Duration(psiphonWarpTunnelStartTimeoutSeconds)*time.Second)
 	defer cancel()
-	startupTimer := time.AfterFunc(time.Duration(psiphonWarpTunnelStartTimeoutSeconds)*time.Second, cancel)
 	startTimeout := psiphonWarpTunnelStartTimeoutSeconds
 	networkID, platform := "UNKNOWN", "Linux"
 	tunnel, err := psiphonclient.StartTunnel(
@@ -574,7 +637,9 @@ func RunPsiphonRouteWorker() error {
 		nil,
 		func(event psiphonclient.NoticeEvent) { logPsiphonNotice(region, event) },
 	)
-	startupTimer.Stop()
+	if errors.Is(lifecycleCtx.Err(), context.DeadlineExceeded) {
+		err = context.DeadlineExceeded
+	}
 	if startErr := psiphonTunnelStartError(tunnel, err, region); startErr != nil {
 		if tunnel != nil {
 			tunnel.Stop()
@@ -774,13 +839,18 @@ func injectPsiphonUserRoutes(cfg map[string]interface{}, children map[string][]s
 	if err != nil {
 		return err
 	}
+	psiphonRouteManagerMu.Lock()
+	manager := psiphonRoutes
+	psiphonRouteManagerMu.Unlock()
+	for i := range routes {
+		if routes[i].FallbackDirect && manager != nil {
+			_, routes[i].WorkerActive = manager.ActivePort(routes[i].Region)
+		}
+	}
 	return injectPsiphonRoutes(cfg, children, routes)
 }
 
 func injectPsiphonRoutes(cfg map[string]interface{}, children map[string][]string, routes []psiphonUserRoute) error {
-	if len(routes) == 0 {
-		return nil
-	}
 	outbounds, _ := cfg["outbounds"].([]interface{})
 	cleanOutbounds := make([]interface{}, 0, len(outbounds)+len(routes)+1)
 	for _, item := range outbounds {
@@ -791,9 +861,38 @@ func injectPsiphonRoutes(cfg map[string]interface{}, children map[string][]strin
 		}
 		cleanOutbounds = append(cleanOutbounds, item)
 	}
-	regions := map[string]bool{}
-	psiphonRules := make([]interface{}, 0, len(routes)*3)
+	routing, _ := cfg["routing"].(map[string]interface{})
+	if routing == nil {
+		routing = map[string]interface{}{}
+		cfg["routing"] = routing
+	}
+	rules, _ := routing["rules"].([]interface{})
+	cleanRules := make([]interface{}, 0, len(rules))
+	for _, item := range rules {
+		rule, _ := item.(map[string]interface{})
+		outboundTag, _ := rule["outboundTag"].(string)
+		if strings.HasPrefix(outboundTag, "wdtt-psiphon-") {
+			continue
+		}
+		cleanRules = append(cleanRules, item)
+	}
+	routing["rules"] = cleanRules
+
+	activeRoutes := make([]psiphonUserRoute, 0, len(routes))
 	for _, route := range routes {
+		if route.FallbackDirect && !route.WorkerActive {
+			continue
+		}
+		activeRoutes = append(activeRoutes, route)
+	}
+	if len(activeRoutes) == 0 {
+		cfg["outbounds"] = cleanOutbounds
+		return nil
+	}
+
+	regions := map[string]bool{}
+	psiphonRules := make([]interface{}, 0, len(activeRoutes)*3)
+	for _, route := range activeRoutes {
 		region := strings.ToUpper(route.Region)
 		baseTag := "vpn-user-" + route.SubID
 		tags := []interface{}{baseTag}
@@ -837,17 +936,14 @@ func injectPsiphonRoutes(cfg map[string]interface{}, children map[string][]strin
 			},
 		})
 	}
-	cleanOutbounds = append(cleanOutbounds, map[string]interface{}{
-		"tag": "wdtt-psiphon-udp-block", "protocol": "blackhole", "settings": map[string]interface{}{},
-	})
+	if len(psiphonRules) > 0 {
+		cleanOutbounds = append(cleanOutbounds, map[string]interface{}{
+			"tag": "wdtt-psiphon-udp-block", "protocol": "blackhole", "settings": map[string]interface{}{},
+		})
+	}
 	cfg["outbounds"] = cleanOutbounds
 
-	routing, _ := cfg["routing"].(map[string]interface{})
-	if routing == nil {
-		routing = map[string]interface{}{}
-		cfg["routing"] = routing
-	}
-	rules, _ := routing["rules"].([]interface{})
+	rules = cleanRules
 	index := 0
 	for index < len(rules) {
 		rule, _ := rules[index].(map[string]interface{})
@@ -902,17 +998,19 @@ func (a *App) handlePsiphonUserRoute(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var region string
-		err = panelDB.QueryRow(`SELECT region FROM psiphon_user_routes WHERE sub_id=?`, subID).Scan(&region)
+		var fallbackDirect bool
+		err = panelDB.QueryRow(`SELECT region,fallback_direct FROM psiphon_user_routes WHERE sub_id=?`, subID).Scan(&region, &fallbackDirect)
 		enabled := err == nil
 		if err != nil && err != sql.ErrNoRows {
 			jsonError(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
 		jsonOK(w, map[string]interface{}{
-			"enabled":   enabled,
-			"region":    region,
-			"regions":   psiphonWarpRegions,
-			"available": true,
+			"enabled":         enabled,
+			"region":          region,
+			"fallback_direct": fallbackDirect,
+			"regions":         psiphonWarpRegions,
+			"available":       true,
 		})
 		return
 	}
@@ -926,10 +1024,11 @@ func (a *App) handlePsiphonUserRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	var req struct {
-		Op      string `json:"op"`
-		SubID   string `json:"sub_id"`
-		Enabled bool   `json:"enabled"`
-		Region  string `json:"region"`
+		Op             string `json:"op"`
+		SubID          string `json:"sub_id"`
+		Enabled        bool   `json:"enabled"`
+		Region         string `json:"region"`
+		FallbackDirect bool   `json:"fallback_direct"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		jsonError(w, "Некорректный запрос", http.StatusBadRequest)
@@ -960,18 +1059,19 @@ func (a *App) handlePsiphonUserRoute(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 		country, ip, err := probePsiphonRegion(ctx, req.Region)
 		if err != nil {
+			go logPsiphonBootstrapDiagnostics(req.Region)
 			jsonError(w, err.Error(), http.StatusOK)
 			return
 		}
 		jsonOK(w, map[string]string{"country": country, "ip": ip})
 	case "save":
-		a.savePsiphonUserRoute(w, r, req.SubID, req.Enabled, req.Region)
+		a.savePsiphonUserRoute(w, r, req.SubID, req.Enabled, req.Region, req.FallbackDirect)
 	default:
 		jsonError(w, "укажите операцию test или save", http.StatusBadRequest)
 	}
 }
 
-func (a *App) savePsiphonUserRoute(w http.ResponseWriter, r *http.Request, subID string, enabled bool, region string) {
+func (a *App) savePsiphonUserRoute(w http.ResponseWriter, r *http.Request, subID string, enabled bool, region string, fallbackDirect bool) {
 	if enabled {
 		if _, err := psiphonRegionPort(region); err != nil {
 			jsonError(w, err.Error(), http.StatusBadRequest)
@@ -995,25 +1095,28 @@ func (a *App) savePsiphonUserRoute(w http.ResponseWriter, r *http.Request, subID
 			jsonError(w, "Менеджер Psiphon не запущен", http.StatusServiceUnavailable)
 			return
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 100*time.Second)
-		defer cancel()
-		done := make(chan error, 1)
-		go func() { done <- manager.EnsureRegion(region) }()
-		select {
-		case err := <-done:
-			if err != nil {
-				jsonError(w, err.Error(), http.StatusBadGateway)
+		if !fallbackDirect {
+			ctx, cancel := context.WithTimeout(r.Context(), 100*time.Second)
+			defer cancel()
+			done := make(chan error, 1)
+			go func() { done <- manager.EnsureRegion(region) }()
+			select {
+			case err := <-done:
+				if err != nil {
+					jsonError(w, err.Error(), http.StatusBadGateway)
+					return
+				}
+			case <-ctx.Done():
+				manager.StopUnused()
+				jsonError(w, "Истекло время запуска Psiphon", http.StatusGatewayTimeout)
 				return
 			}
-		case <-ctx.Done():
-			manager.StopUnused()
-			jsonError(w, "Истекло время запуска Psiphon", http.StatusGatewayTimeout)
-			return
 		}
 	}
 
 	var oldRegion string
-	oldErr := panelDB.QueryRow(`SELECT region FROM psiphon_user_routes WHERE sub_id=?`, subID).Scan(&oldRegion)
+	var oldFallbackDirect bool
+	oldErr := panelDB.QueryRow(`SELECT region,fallback_direct FROM psiphon_user_routes WHERE sub_id=?`, subID).Scan(&oldRegion, &oldFallbackDirect)
 	oldExists := oldErr == nil
 	if oldErr != nil && oldErr != sql.ErrNoRows {
 		if manager != nil {
@@ -1023,8 +1126,9 @@ func (a *App) savePsiphonUserRoute(w http.ResponseWriter, r *http.Request, subID
 		return
 	}
 	if enabled {
-		_, err := panelDB.Exec(`INSERT INTO psiphon_user_routes(sub_id,region) VALUES(?,?)
-			ON CONFLICT(sub_id) DO UPDATE SET region=excluded.region`, subID, region)
+		_, err := panelDB.Exec(`INSERT INTO psiphon_user_routes(sub_id,region,fallback_direct) VALUES(?,?,?)
+			ON CONFLICT(sub_id) DO UPDATE SET region=excluded.region,fallback_direct=excluded.fallback_direct`,
+			subID, region, fallbackDirect)
 		if err != nil {
 			if manager != nil {
 				manager.StopUnused()
@@ -1041,8 +1145,9 @@ func (a *App) savePsiphonUserRoute(w http.ResponseWriter, r *http.Request, subID
 	if err := applyPsiphonRuntimeConfig(); err != nil {
 		var rollbackErr error
 		if oldExists {
-			_, rollbackErr = panelDB.Exec(`INSERT INTO psiphon_user_routes(sub_id,region) VALUES(?,?)
-				ON CONFLICT(sub_id) DO UPDATE SET region=excluded.region`, subID, oldRegion)
+			_, rollbackErr = panelDB.Exec(`INSERT INTO psiphon_user_routes(sub_id,region,fallback_direct) VALUES(?,?,?)
+				ON CONFLICT(sub_id) DO UPDATE SET region=excluded.region,fallback_direct=excluded.fallback_direct`,
+				subID, oldRegion, oldFallbackDirect)
 		} else {
 			_, rollbackErr = panelDB.Exec(`DELETE FROM psiphon_user_routes WHERE sub_id=?`, subID)
 		}
@@ -1060,8 +1165,17 @@ func (a *App) savePsiphonUserRoute(w http.ResponseWriter, r *http.Request, subID
 	}
 	if manager != nil {
 		manager.StopUnused()
+		if enabled && fallbackDirect {
+			if _, active := manager.ActivePort(region); !active {
+				go func() {
+					if err := manager.EnsureRegion(region); err != nil {
+						log.Printf("Psiphon fallback worker %s startup: %v", region, err)
+					}
+				}()
+			}
+		}
 	}
-	jsonOK(w, map[string]interface{}{"enabled": enabled, "region": region})
+	jsonOK(w, map[string]interface{}{"enabled": enabled, "region": region, "fallback_direct": enabled && fallbackDirect})
 }
 
 func applyPsiphonRuntimeConfig() error {
