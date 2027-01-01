@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -14,9 +15,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Psiphon-Labs/psiphon-tunnel-core/ClientLibrary/clientlib"
 	"github.com/Psiphon-Labs/psiphon-tunnel-core/psiphon"
 	"github.com/Psiphon-Labs/psiphon-tunnel-core/psiphon/common/parameters"
+	psiphonclient "wdtt-panel/internal/psiphonclient"
 )
 
 const maxPsiphonConfigBytes = 256 << 10
@@ -182,7 +183,9 @@ func psiphonConfigForWarp(raw, region, dataRoot string) ([]byte, error) {
 	config.EnableLightProxy = false
 	config.EnableLightProxyFallback = false
 	config.EnablePersonalLightProxyTunnels = false
-	config.EmitDiagnosticNotices = false
+	// Diagnostic notices are filtered to Error/Warning and written to the service log.
+	config.EmitDiagnosticNotices = true
+	config.EmitDiagnosticNetworkParameters = false
 	config.EnableUpgradeDownload = false
 	config.DisableTunnels = false
 	config.InproxyEnableProxy = false
@@ -218,11 +221,11 @@ func withPsiphonWarpClient(ctx context.Context, rawConfig, region string, action
 	platform := "Linux"
 	tunnelCtx, cancel := context.WithTimeout(ctx, time.Duration(startTimeout)*time.Second)
 	defer cancel()
-	tunnel, err := clientlib.StartTunnel(
+	tunnel, err := psiphonclient.StartTunnel(
 		tunnelCtx,
 		configJSON,
 		"",
-		clientlib.Parameters{
+		psiphonclient.Parameters{
 			DataRootDirectory:             &dataRoot,
 			ClientPlatform:                &platform,
 			NetworkID:                     &networkID,
@@ -231,7 +234,9 @@ func withPsiphonWarpClient(ctx context.Context, rawConfig, region string, action
 			DisableLocalSocksProxy:        boolPointer(false),
 		},
 		nil,
-		nil,
+		func(event psiphonclient.NoticeEvent) {
+			logPsiphonNotice(region, event)
+		},
 	)
 	if startErr := psiphonTunnelStartError(tunnel, err, region); startErr != nil {
 		if tunnel != nil {
@@ -262,7 +267,7 @@ func withPsiphonWarpClient(ctx context.Context, rawConfig, region string, action
 	return action(client)
 }
 
-func psiphonTunnelStartError(tunnel *clientlib.PsiphonTunnel, err error, region string) error {
+func psiphonTunnelStartError(tunnel *psiphonclient.PsiphonTunnel, err error, region string) error {
 	if err != nil {
 		return fmt.Errorf("Psiphon не подключился к стране %s: %w", strings.ToUpper(strings.TrimSpace(region)), err)
 	}
@@ -270,6 +275,20 @@ func psiphonTunnelStartError(tunnel *clientlib.PsiphonTunnel, err error, region 
 		return errors.New("Psiphon не вернул туннель")
 	}
 	return nil
+}
+
+func logPsiphonNotice(region string, event psiphonclient.NoticeEvent) {
+	if event.Type != "Error" && event.Type != "Warning" {
+		return
+	}
+	message, ok := event.Data["message"].(string)
+	if !ok || strings.TrimSpace(message) == "" {
+		return
+	}
+	if len(message) > 1024 {
+		message = message[:1024] + "..."
+	}
+	log.Printf("[Psiphon %s %s] %q", region, event.Type, message)
 }
 
 func boolPointer(value bool) *bool {

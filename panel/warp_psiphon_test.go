@@ -75,6 +75,9 @@ func TestPsiphonConfigForWarpPinsRegionAndDisablesFallback(t *testing.T) {
 	if config.EnableLightProxy || config.EnableLightProxyFallback || config.EnablePersonalLightProxyTunnels {
 		t.Fatal("Psiphon light-proxy fallback must be disabled for country-pinned registration")
 	}
+	if !config.EmitDiagnosticNotices || config.EmitDiagnosticNetworkParameters {
+		t.Fatal("expected filtered diagnostic notices without network parameters")
+	}
 	if !config.DisableLocalHTTPProxy || config.DisableLocalSocksProxy {
 		t.Fatal("expected only the local SOCKS proxy to be enabled")
 	}
