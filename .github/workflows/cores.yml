@@ -47,7 +47,7 @@ jobs:
       - if: steps.release.outputs.built != '1'
         uses: actions/setup-go@v5
         with:
-          go-version: "1.26.10"
+          go-version: "1.26.11"
           cache: false
       - if: steps.release.outputs.built != '1'
         name: Toolchains

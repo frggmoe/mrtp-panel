@@ -19,6 +19,7 @@ var protectedInboundTags = []string{protectedInboundTCP, protectedInboundDNS}
 type panelXrayMeta struct {
 	OutboundTestURL string `json:"outbound_test_url"`
 	Warp            string `json:"warp"`
+	PsiphonConfig   string `json:"psiphon_config"`
 }
 
 func loadPanelXrayMeta() panelXrayMeta {

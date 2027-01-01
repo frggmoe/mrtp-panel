@@ -9,7 +9,8 @@ const testXrayDDL = `
 CREATE TABLE xray_panel_meta (
 	id INTEGER PRIMARY KEY CHECK (id = 1),
 	outbound_test_url TEXT NOT NULL DEFAULT 'https://www.google.com/generate_204',
-	warp TEXT NOT NULL DEFAULT ''
+	warp TEXT NOT NULL DEFAULT '',
+	psiphon_config TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE xray_inbound_meta (
 	tag TEXT PRIMARY KEY,
@@ -46,14 +47,14 @@ func TestXrayMetaLoadSave(t *testing.T) {
 	db := openXrayTestDB(t)
 	defer db.Close()
 
-	if err := SaveXrayMeta(db, XrayMeta{OutboundTestURL: "https://example.com/test", Warp: "on"}); err != nil {
+	if err := SaveXrayMeta(db, XrayMeta{OutboundTestURL: "https://example.com/test", Warp: "on", PsiphonConfig: `{"config":"secret"}`}); err != nil {
 		t.Fatal(err)
 	}
 	got, ok, err := LoadXrayMeta(db)
 	if err != nil || !ok {
 		t.Fatalf("load: ok=%v err=%v", ok, err)
 	}
-	if got.OutboundTestURL != "https://example.com/test" || got.Warp != "on" {
+	if got.OutboundTestURL != "https://example.com/test" || got.Warp != "on" || got.PsiphonConfig != `{"config":"secret"}` {
 		t.Fatalf("meta: %+v", got)
 	}
 }

@@ -180,16 +180,16 @@ step "Установка пакетов"
 apt-get update -qq
 apt-get install -y -qq ca-certificates curl git python3 openssl openssh-client sshpass iproute2 iptables nftables wireguard-tools unzip build-essential cmake pkg-config libssl-dev
 # Go's checksums pinned here: go.dev no longer serves them as plain files.
-case $(uname -m) in x86_64) GO_ARCH=amd64; XRAY_ARCH=64; GO_CHECKSUM=ccfe7ae822d2c2f41f4fe7c956199967a4dac22d0ee0d2b2bfdb440aab3b20c5;; aarch64) GO_ARCH=arm64; XRAY_ARCH=arm64-v8a; GO_CHECKSUM=3f4227ce7b206a513e794f1393adb473a07b46e94d18bd15d1c684bbb7319797;; *) echo 'Неподдерживаемая архитектура'; exit 1;; esac
+case $(uname -m) in x86_64) GO_ARCH=amd64; XRAY_ARCH=64; GO_CHECKSUM=9849f4e04ee35303714e34fbc3ac8ab44ea3e448a95aa182f91e3b9b79c710ec;; aarch64) GO_ARCH=arm64; XRAY_ARCH=arm64-v8a; GO_CHECKSUM=6c2f29b458b5add0835f18b776f69c8881a6d88428f1484a6da55755e620757e;; *) echo 'Неподдерживаемая архитектура'; exit 1;; esac
 WDTT_GO_DIR=/usr/local/go
-if [[ ! -x "$WDTT_GO_DIR/bin/go" ]] || [[ $("$WDTT_GO_DIR/bin/go" version) != *go1.26.10* ]]; then
+if [[ ! -x "$WDTT_GO_DIR/bin/go" ]] || [[ $("$WDTT_GO_DIR/bin/go" version) != *go1.26.11* ]]; then
     WDTT_GO_DIR=/usr/local/lib/wdtt/toolchains/go
 fi
-if [[ ! -x "$WDTT_GO_DIR/bin/go" ]] || [[ $("$WDTT_GO_DIR/bin/go" version) != *go1.26.10* ]]; then
+if [[ ! -x "$WDTT_GO_DIR/bin/go" ]] || [[ $("$WDTT_GO_DIR/bin/go" version) != *go1.26.11* ]]; then
     GO_ARCHIVE=$(mktemp /tmp/wdtt-go.XXXXXX.tar.gz)
     GO_DOWNLOADED=0
     for GO_MIRROR in https://go.dev/dl https://dl.google.com/go https://mirrors.aliyun.com/golang; do
-        if curl -fsSL --connect-timeout 15 --max-time 300 --retry 2 "$GO_MIRROR/go1.26.10.linux-${GO_ARCH}.tar.gz" -o "$GO_ARCHIVE" &&
+        if curl -fsSL --connect-timeout 15 --max-time 300 --retry 2 "$GO_MIRROR/go1.26.11.linux-${GO_ARCH}.tar.gz" -o "$GO_ARCHIVE" &&
             printf '%s  %s\n' "$GO_CHECKSUM" "$GO_ARCHIVE" | sha256sum -c -; then
             GO_DOWNLOADED=1
             break

@@ -2,11 +2,13 @@ package panel
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -20,6 +22,17 @@ func getWarpData() (string, error) {
 func setWarpData(data string) error {
 	meta := loadPanelXrayMeta()
 	meta.Warp = data
+	return savePanelXrayMeta(meta)
+}
+
+func setPsiphonConfig(raw string) error {
+	if strings.TrimSpace(raw) != "" {
+		if err := validatePsiphonConfig(raw); err != nil {
+			return err
+		}
+	}
+	meta := loadPanelXrayMeta()
+	meta.PsiphonConfig = raw
 	return savePanelXrayMeta(meta)
 }
 
@@ -57,7 +70,7 @@ func getWarpConfig() (string, error) {
 	return string(body), nil
 }
 
-func regWarp(secretKey, publicKey string) (string, error) {
+func regWarpWithContext(ctx context.Context, secretKey, publicKey string, client *http.Client) (string, error) {
 	if secretKey == "" || publicKey == "" {
 		return "", fmt.Errorf("privateKey и publicKey обязательны")
 	}
@@ -65,14 +78,14 @@ func regWarp(secretKey, publicKey string) (string, error) {
 	hostName, _ := os.Hostname()
 	payload := fmt.Sprintf(`{"key":"%s","tos":"%s","type":"PC","model":"wdtt-panel","name":"%s"}`, publicKey, tos, hostName)
 
-	req, err := http.NewRequest(http.MethodPost, "https://api.cloudflareclient.com/v0a2158/reg", bytes.NewBufferString(payload))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.cloudflareclient.com/v0a2158/reg", bytes.NewBufferString(payload))
 	if err != nil {
 		return "", err
 	}
 	req.Header.Set("CF-Client-Version", "a-7.21-0721")
 	req.Header.Set("Content-Type", "application/json")
 
-	resp, err := warpHTTPClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return "", err
 	}
@@ -166,6 +179,7 @@ func handleWarpAPI(w http.ResponseWriter, r *http.Request, action string) {
 		http.NotFound(w, r)
 		return
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	form, err := parsePostForm(r)
 	if err != nil {
 		jsonError(w, err.Error(), http.StatusOK)
@@ -180,9 +194,32 @@ func handleWarpAPI(w http.ResponseWriter, r *http.Request, action string) {
 	case "config":
 		resp, err = getWarpConfig()
 	case "reg":
-		resp, err = regWarp(form.Get("privateKey"), form.Get("publicKey"))
+		region := strings.ToUpper(strings.TrimSpace(form.Get("region")))
+		if region == "" {
+			resp, err = regWarpWithContext(r.Context(), form.Get("privateKey"), form.Get("publicKey"), warpHTTPClient)
+		} else {
+			config := loadPanelXrayMeta().PsiphonConfig
+			err = withPsiphonWarpClient(r.Context(), config, region, func(client *http.Client) error {
+				var registerErr error
+				resp, registerErr = regWarpWithContext(r.Context(), form.Get("privateKey"), form.Get("publicKey"), client)
+				return registerErr
+			})
+		}
 	case "license":
 		resp, err = setWarpLicense(form.Get("license"))
+	case "psiphon-config":
+		switch form.Get("op") {
+		case "get":
+			resp = loadPanelXrayMeta().PsiphonConfig
+		case "set":
+			err = setPsiphonConfig(form.Get("config"))
+		case "regions":
+			var regions []byte
+			regions, err = psiphonWarpRegionOptions()
+			resp = string(regions)
+		default:
+			err = fmt.Errorf("укажите операцию get, set или regions")
+		}
 	default:
 		http.NotFound(w, r)
 		return

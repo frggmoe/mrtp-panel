@@ -10,7 +10,7 @@ import (
 	"github.com/ildarmaga/wdtt/pkg/paneldb"
 )
 
-const dbSchemaVersion = 15
+const dbSchemaVersion = 16
 
 const schemaV2DDL = `
 CREATE TABLE IF NOT EXISTS panel_config (
@@ -84,7 +84,8 @@ CREATE TABLE IF NOT EXISTS wdtt_inbound (
 CREATE TABLE IF NOT EXISTS xray_panel_meta (
 	id INTEGER PRIMARY KEY CHECK (id = 1),
 	outbound_test_url TEXT NOT NULL DEFAULT 'https://www.google.com/generate_204',
-	warp TEXT NOT NULL DEFAULT ''
+	warp TEXT NOT NULL DEFAULT '',
+	psiphon_config TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS xray_inbound_meta (
 	tag TEXT PRIMARY KEY,

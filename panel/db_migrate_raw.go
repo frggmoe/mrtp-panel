@@ -13,3 +13,11 @@ func migratePanelDBV15() error {
 	}
 	return nil
 }
+
+func migratePanelDBV16() error {
+	_, err := panelDB.Exec(`ALTER TABLE xray_panel_meta ADD COLUMN psiphon_config TEXT NOT NULL DEFAULT ''`)
+	if err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
+		return err
+	}
+	return nil
+}

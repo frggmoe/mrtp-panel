@@ -55,6 +55,7 @@ WDTT также использует **GPL v3** — см. [LICENSE](LICENSE).
 |--------|----------------|
 | [3x-ui](https://github.com/MHSanaei/3x-ui) | UI/UX панели, работа с Xray, формат share-ссылок |
 | [Xray-core](https://github.com/XTLS/Xray-core) | Маршрутизация трафика VPN-подсети |
+| [Psiphon Tunnel Core](https://github.com/Psiphon-Labs/psiphon-tunnel-core) | SOCKS-туннель для регистрации Cloudflare WARP с выбранным регионом |
 
 ## Ссылки
 

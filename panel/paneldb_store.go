@@ -264,11 +264,11 @@ func wdttInboundFromPaneldb(in *paneldb.Inbound) WdttInboundConfig {
 }
 
 func xrayMetaToPaneldb(m panelXrayMeta) paneldb.XrayMeta {
-	return paneldb.XrayMeta{OutboundTestURL: m.OutboundTestURL, Warp: m.Warp}
+	return paneldb.XrayMeta{OutboundTestURL: m.OutboundTestURL, Warp: m.Warp, PsiphonConfig: m.PsiphonConfig}
 }
 
 func xrayMetaFromPaneldb(m paneldb.XrayMeta) panelXrayMeta {
-	return panelXrayMeta{OutboundTestURL: m.OutboundTestURL, Warp: m.Warp}
+	return panelXrayMeta{OutboundTestURL: m.OutboundTestURL, Warp: m.Warp, PsiphonConfig: m.PsiphonConfig}
 }
 
 func xrayInboundMetaToPaneldb(meta map[string]PanelXrayInboundMeta) map[string]paneldb.XrayInboundMeta {

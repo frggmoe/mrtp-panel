@@ -2,8 +2,25 @@
 <a-modal id="warp-modal" v-model="warpModal.visible" title="Cloudflare WARP"
          :confirm-loading="warpModal.confirmLoading" :closable="true" :mask-closable="true"
          :footer="null" :class="themeSwitcher.currentTheme">
+    <a-collapse :style="{ margin: '0 0 10px' }">
+        <a-collapse-panel header="Psiphon country routing">
+            <p>The built-in Psiphon bootstrap is used by default. Paste a custom client config only if needed; leaving this field blank restores the built-in bootstrap.</p>
+            <a-textarea v-model="warpModal.psiphonConfig" :rows="6"></a-textarea>
+            <a-button @click="savePsiphonConfig" :loading="warpModal.confirmLoading">Save custom config / use built-in</a-button>
+        </a-collapse-panel>
+    </a-collapse>
     <template v-if="ObjectUtil.isEmpty(warpModal.warpData)">
-        <a-button icon="api" @click="register" :loading="warpModal.confirmLoading">{{ i18n "create" }}</a-button>
+        <a-space direction="vertical">
+            <a-button icon="api" @click="register()" :loading="warpModal.confirmLoading">{{ i18n "create" }} directly</a-button>
+            <a-select v-model="warpModal.psiphonRegion" placeholder="Select Psiphon country" style="min-width: 260px">
+                <a-select-option v-for="region in warpModal.psiphonRegions" :key="region.code" :value="region.code">
+                    [[ region.name ]] ([[ region.code ]])
+                </a-select-option>
+            </a-select>
+            <a-button icon="api" @click="register(warpModal.psiphonRegion)"
+                      :disabled="!warpModal.psiphonRegion"
+                      :loading="warpModal.confirmLoading">Create via Psiphon country</a-button>
+        </a-space>
     </template>
     <template v-else>
         <table :style="{ margin: '5px 0', width: '100%' }">
@@ -102,10 +119,14 @@
         warpData: null,
         warpConfig: null,
         warpOutbound: null,
+        psiphonConfig: '',
+        psiphonRegion: '',
+        psiphonRegions: [],
         show() {
             this.visible = true;
             this.warpConfig = null;
             this.getData();
+            this.getPsiphonConfig();
         },
         close() {
             this.visible = false;
@@ -121,6 +142,14 @@
             if (msg.success) {
                 this.warpData = msg.obj.length > 0 ? JSON.parse(msg.obj) : null;
             }
+        },
+        async getPsiphonConfig() {
+            const [configMsg, regionsMsg] = await Promise.all([
+                HttpUtil.post('/panel/xray/warp/psiphon-config', { op: 'get' }),
+                HttpUtil.post('/panel/xray/warp/psiphon-config', { op: 'regions' }),
+            ]);
+            if (configMsg.success) this.psiphonConfig = configMsg.obj || '';
+            if (regionsMsg.success) this.psiphonRegions = JSON.parse(regionsMsg.obj);
         },
     };
 
@@ -176,16 +205,25 @@
                 }
                 return reserved;
             },
-            async register() {
+            async register(region = '') {
                 warpModal.loading(true);
                 const keys = Wireguard.generateKeypair();
-                const msg = await HttpUtil.post('/panel/xray/warp/reg', keys);
+                const payload = region ? { ...keys, region } : keys;
+                const msg = await HttpUtil.post('/panel/xray/warp/reg', payload);
                 if (msg.success) {
                     const resp = JSON.parse(msg.obj);
                     warpModal.warpData = resp.data;
                     warpModal.warpConfig = resp.config;
                     this.collectConfig();
                 }
+                warpModal.loading(false);
+            },
+            async savePsiphonConfig() {
+                warpModal.loading(true);
+                await HttpUtil.post('/panel/xray/warp/psiphon-config', {
+                    op: 'set',
+                    config: warpModal.psiphonConfig,
+                });
                 warpModal.loading(false);
             },
             async updateLicense(l) {

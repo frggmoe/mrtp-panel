@@ -12,6 +12,7 @@ const DefaultXrayOutboundTestURL = "https://www.google.com/generate_204"
 type XrayMeta struct {
 	OutboundTestURL string
 	Warp            string
+	PsiphonConfig   string
 }
 
 // XrayInboundMeta — метаданные inbound (таблица xray_inbound_meta, ключ — tag).
@@ -54,8 +55,8 @@ func LoadXrayMeta(db *sql.DB) (XrayMeta, bool, error) {
 		return XrayMeta{OutboundTestURL: DefaultXrayOutboundTestURL}, false, err
 	}
 	var meta XrayMeta
-	err = db.QueryRow(`SELECT outbound_test_url, warp FROM xray_panel_meta WHERE id = 1`).Scan(
-		&meta.OutboundTestURL, &meta.Warp,
+	err = db.QueryRow(`SELECT outbound_test_url, warp, psiphon_config FROM xray_panel_meta WHERE id = 1`).Scan(
+		&meta.OutboundTestURL, &meta.Warp, &meta.PsiphonConfig,
 	)
 	if err == sql.ErrNoRows {
 		return XrayMeta{OutboundTestURL: DefaultXrayOutboundTestURL}, false, nil
@@ -73,9 +74,10 @@ func SaveXrayMeta(db *sql.DB, meta XrayMeta) error {
 		return fmt.Errorf("nil db")
 	}
 	normalizeXrayMeta(&meta)
-	_, err := db.Exec(`INSERT INTO xray_panel_meta (id, outbound_test_url, warp) VALUES (1,?,?)
-		ON CONFLICT(id) DO UPDATE SET outbound_test_url=excluded.outbound_test_url, warp=excluded.warp`,
-		meta.OutboundTestURL, meta.Warp)
+	_, err := db.Exec(`INSERT INTO xray_panel_meta (id, outbound_test_url, warp, psiphon_config) VALUES (1,?,?,?)
+		ON CONFLICT(id) DO UPDATE SET outbound_test_url=excluded.outbound_test_url, warp=excluded.warp,
+		psiphon_config=excluded.psiphon_config`,
+		meta.OutboundTestURL, meta.Warp, meta.PsiphonConfig)
 	return err
 }
 
