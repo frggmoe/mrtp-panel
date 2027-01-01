@@ -182,17 +182,23 @@
           </div>
         </a-form-item>
         <a-alert
+          type="info"
+          show-icon
+          message="Outbound Xray с тегом warp автоматически используется как upstream-прокси Psiphon, включая загрузку списков. Если его нет, применяется UpstreamProxyURL из Psiphon config либо прямое подключение."
+          style="margin-bottom:16px"
+        ></a-alert>
+        <a-alert
           type="warning"
           show-icon
           message="Одновременно поддерживаются два региона Psiphon. TCP и DNS через DoH идут через выбранный регион; остальной UDP блокируется, чтобы не обходить его."
           style="margin-bottom:16px"
         ></a-alert>
-        <div v-if="psiphonRoute.testResult" class="ant-alert ant-alert-success" style="margin-bottom:16px">
+        <div v-if="psiphonRoute.testResult" class="ant-alert ant-alert-success" style="margin-bottom:16px;background-color:#237804;border-color:#237804;color:#fff">
           [[ psiphonRoute.testResult ]]
         </div>
         <a-space>
-          <a-button type="primary" icon="save" :loading="psiphonRoute.saving" :disabled="psiphonRoute.loading || (psiphonRoute.enabled && !psiphonRoute.region)" @click="savePsiphonRoute">Сохранить и применить</a-button>
-          <a-button icon="experiment" :loading="psiphonRoute.testing" :disabled="psiphonRoute.loading || psiphonRoute.saving || !psiphonRoute.region" @click="testPsiphonRoute">Тест страны</a-button>
+          <a-button type="primary" icon="save" :loading="psiphonRoute.saving" :disabled="psiphonRoute.loading || (psiphonRoute.enabled && !psiphonRoute.region)" @click="savePsiphonRoute" style="display:inline-flex;align-items:center;justify-content:center">Сохранить и применить</a-button>
+          <a-button icon="experiment" :loading="psiphonRoute.testing" :disabled="psiphonRoute.loading || psiphonRoute.saving || !psiphonRoute.region" @click="testPsiphonRoute" style="display:inline-flex;align-items:center;justify-content:center">Тест страны</a-button>
         </a-space>
       </a-form>
     </a-tab-pane>

@@ -51,19 +51,19 @@ func Run() error {
 			log.Printf("xray stats API patch: %v", err)
 		}
 		startStatusCollector()
+		routes, routeErr := activePsiphonUserRoutes()
+		if routeErr != nil {
+			log.Printf("Psiphon route state: %v", routeErr)
+		} else if len(routes) > 0 {
+			if err := applyPsiphonRuntimeConfig(); err != nil {
+				log.Printf("Psiphon route runtime: %v", err)
+			}
+		}
 		psiphonManager, err := startPsiphonRouteManager()
 		if err != nil {
 			log.Printf("Psiphon route manager: %v", err)
 		} else {
 			defer psiphonManager.Close()
-			routes, routeErr := activePsiphonUserRoutes()
-			if routeErr != nil {
-				log.Printf("Psiphon route state: %v", routeErr)
-			} else if len(routes) > 0 {
-				if err := applyPsiphonRuntimeConfig(); err != nil {
-					log.Printf("Psiphon route runtime: %v", err)
-				}
-			}
 		}
 		go func() {
 			for {

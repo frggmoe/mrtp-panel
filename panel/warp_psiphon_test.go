@@ -30,11 +30,14 @@ func TestPsiphonTunnelStartErrorExplainsTimeout(t *testing.T) {
 }
 
 func TestSanitizePsiphonNoticeHidesURLsAndPaths(t *testing.T) {
-	message := sanitizePsiphonNotice(`fetch https://example.test/private/path?token=secret failed at /var/lib/psiphon/cache`)
-	if strings.Contains(message, "example.test") || strings.Contains(message, "secret") ||
-		strings.Contains(message, "/var/lib/psiphon") || !strings.Contains(message, "[URL скрыт]") ||
+	message := sanitizePsiphonNotice(`fetch https://example.test/private/path?token=secret; proxy socks5://user:password@proxy.test:1080 failed at /var/lib/psiphon/cache`)
+	if !strings.Contains(message, "host=example.test") || strings.Contains(message, "secret") ||
+		strings.Contains(message, "user") || strings.Contains(message, "password") ||
+		!strings.Contains(message, "host=proxy.test") ||
+		strings.Contains(message, "/private/path") || strings.Contains(message, "/var/lib/psiphon") ||
+		!strings.Contains(message, "[URL скрыт") ||
 		!strings.Contains(message, "[путь скрыт]") {
-		t.Fatalf("expected URLs and local paths to be redacted, got %q", message)
+		t.Fatalf("expected URL paths, query values, and local paths to be redacted while retaining the host, got %q", message)
 	}
 }
 
@@ -135,6 +138,21 @@ func TestPsiphonRouteConfigUsesStableSOCKSPort(t *testing.T) {
 	}
 	if config.EgressRegion != "JP" || config.LocalSocksProxyPort != 30017 {
 		t.Fatalf("unexpected route worker config: region=%q port=%d", config.EgressRegion, config.LocalSocksProxyPort)
+	}
+}
+
+func TestPsiphonRouteConfigUsesWarpUpstreamProxy(t *testing.T) {
+	raw := `{"PropagationChannelId":"channel","SponsorId":"sponsor","TargetServerEntry":"server-entry","UpstreamProxyURL":"socks5://old-proxy:1080"}`
+	configJSON, err := psiphonConfigForRouteWithUpstream(raw, "jp", t.TempDir(), 30017, "socks5://127.0.0.1:32000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	config, err := psiphon.LoadConfig(configJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if config.UpstreamProxyURL != "socks5://127.0.0.1:32000" {
+		t.Fatalf("Psiphon upstream proxy = %q", config.UpstreamProxyURL)
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/Psiphon-Labs/psiphon-tunnel-core/psiphon"
 	"github.com/Psiphon-Labs/psiphon-tunnel-core/psiphon/common/parameters"
+	"github.com/Psiphon-Labs/psiphon-tunnel-core/psiphon/upstreamproxy"
 	psiphonclient "wdtt-panel/internal/psiphonclient"
 )
 
@@ -86,7 +88,7 @@ var (
 var (
 	psiphonTunnelGate   = make(chan struct{}, 1)
 	psiphonRegionRE     = regexp.MustCompile(`^[A-Z]{2}$`)
-	psiphonNoticeURLRE  = regexp.MustCompile(`https?://[^\s"'<>]+`)
+	psiphonNoticeURLRE  = regexp.MustCompile(`(https?|socks5h?)://[^\s"'<>]+`)
 	psiphonNoticePathRE = regexp.MustCompile(`(?:[A-Za-z]:\\|/)[^\s"'<>]+`)
 	warpEgressCheckURL  = "https://www.cloudflare.com/cdn-cgi/trace"
 )
@@ -119,8 +121,8 @@ func validatePsiphonConfig(raw string) error {
 	return nil
 }
 
-func defaultPsiphonConfig() psiphon.Config {
-	return psiphon.Config{
+func defaultPsiphonConfig() *psiphon.Config {
+	return &psiphon.Config{
 		ClientVersion:                      "1",
 		PropagationChannelId:               psiphonPropagationChannelID,
 		SponsorId:                          psiphonSponsorID,
@@ -154,6 +156,10 @@ func psiphonConfigForWarp(raw, region, dataRoot string) ([]byte, error) {
 }
 
 func psiphonConfigForRoute(raw, region, dataRoot string, socksPort int) ([]byte, error) {
+	return psiphonConfigForRouteWithUpstream(raw, region, dataRoot, socksPort, "")
+}
+
+func psiphonConfigForRouteWithUpstream(raw, region, dataRoot string, socksPort int, upstreamProxyURL string) ([]byte, error) {
 	region = strings.ToUpper(strings.TrimSpace(region))
 	if !psiphonRegionRE.MatchString(region) {
 		return nil, errors.New("укажите двухбуквенный код страны ISO 3166-1, например DE")
@@ -169,7 +175,7 @@ func psiphonConfigForRoute(raw, region, dataRoot string, socksPort int) ([]byte,
 		return nil, fmt.Errorf("регион Psiphon %s пока не входит в список доступных вариантов", region)
 	}
 
-	var config psiphon.Config
+	var config *psiphon.Config
 	if strings.TrimSpace(raw) == "" {
 		config = defaultPsiphonConfig()
 	} else {
@@ -180,11 +186,14 @@ func psiphonConfigForRoute(raw, region, dataRoot string, socksPort int) ([]byte,
 		if err != nil {
 			return nil, fmt.Errorf("некорректный Psiphon config: %w", err)
 		}
-		config = *loaded
+		config = loaded
 	}
 	config.EgressRegion = region
 	config.DataRootDirectory = dataRoot
 	config.ListenInterface = ""
+	if upstreamProxyURL != "" {
+		config.UpstreamProxyURL = upstreamProxyURL
+	}
 	config.UseUnixDomainSockets = false
 	retryPeriod := psiphonRemoteServerListRetryPeriodMilliseconds
 	config.FetchRemoteServerListRetryPeriodMilliseconds = &retryPeriod
@@ -206,7 +215,7 @@ func psiphonConfigForRoute(raw, region, dataRoot string, socksPort int) ([]byte,
 	config.PacketTunnelTunFileDescriptor = 0
 	config.PacketTunnelTransparentDNSIPv4Address = ""
 	config.PacketTunnelTransparentDNSIPv6Address = ""
-	return json.Marshal(&config)
+	return json.Marshal(config)
 }
 
 func withPsiphonWarpClient(ctx context.Context, rawConfig, region string, action func(*http.Client) error) error {
@@ -307,12 +316,28 @@ func sanitizePsiphonNotice(message string) string {
 	if len(message) > 1024 {
 		message = message[:1024] + "..."
 	}
-	message = psiphonNoticeURLRE.ReplaceAllString(message, "[URL скрыт]")
+	message = psiphonNoticeURLRE.ReplaceAllStringFunc(message, func(rawURL string) string {
+		parsed, err := url.Parse(rawURL)
+		if err != nil || parsed.Hostname() == "" {
+			return "[URL скрыт]"
+		}
+		return "[URL скрыт; host=" + parsed.Hostname() + "]"
+	})
 	message = psiphonNoticePathRE.ReplaceAllString(message, "[путь скрыт]")
 	return message
 }
 
 func logPsiphonBootstrapDiagnostics(region string) {
+	upstreamProxyURL, err := psiphonWarpProxyURL()
+	if err != nil {
+		log.Printf("[Psiphon bootstrap preflight] region=%s proxy=unknown error=%s",
+			strings.ToUpper(strings.TrimSpace(region)), sanitizePsiphonNotice(err.Error()))
+		return
+	}
+	proxyMode := "direct"
+	if upstreamProxyURL != "" {
+		proxyMode = "warp"
+	}
 	type source struct {
 		kind string
 		url  string
@@ -346,11 +371,27 @@ func logPsiphonBootstrapDiagnostics(region string) {
 				results <- result{source: item, duration: time.Since(started), errorClass: "invalid_request"}
 				return
 			}
+			transport := &http.Transport{}
+			if upstreamProxyURL != "" {
+				transport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+					dialer := &net.Dialer{Timeout: 5 * time.Second}
+					proxyDial := upstreamproxy.NewProxyDialFunc(&upstreamproxy.UpstreamProxyConfig{
+						ForwardDialFunc: func(network, addr string) (net.Conn, error) {
+							return dialer.DialContext(ctx, network, addr)
+						},
+						ProxyURIString: upstreamProxyURL,
+					})
+					return proxyDial(network, addr)
+				}
+			}
 			client := &http.Client{
+				Transport: transport,
+				Timeout:   10 * time.Second,
 				CheckRedirect: func(*http.Request, []*http.Request) error {
 					return http.ErrUseLastResponse
 				},
 			}
+			defer client.CloseIdleConnections()
 			resp, err := client.Do(req)
 			if err != nil {
 				class := "request_error"
@@ -385,8 +426,8 @@ func logPsiphonBootstrapDiagnostics(region string) {
 		if parsed, err := url.Parse(item.source.url); err == nil {
 			host = parsed.Hostname()
 		}
-		log.Printf("[Psiphon bootstrap] region=%s source=%s host=%s http_status=%d bytes_read=%d duration_ms=%d result=%s",
-			strings.ToUpper(strings.TrimSpace(region)), item.source.kind, host, item.status, item.bytesRead,
+		log.Printf("[Psiphon bootstrap preflight] region=%s proxy=%s source=%s host=%s http_status=%d bytes_read=%d duration_ms=%d result=%s",
+			strings.ToUpper(strings.TrimSpace(region)), proxyMode, item.source.kind, host, item.status, item.bytesRead,
 			item.duration.Milliseconds(), item.errorClass)
 	}
 }

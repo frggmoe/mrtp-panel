@@ -57,6 +57,85 @@ func TestSOCKSRoutingGuardsResolvedPrivateNamesAndKeepsQuotaCounters(t *testing.
 	}
 }
 
+func TestPsiphonWarpProxyInboundIsGeneratedOnlyWhenWarpExists(t *testing.T) {
+	cfg := map[string]interface{}{
+		"inbounds": []interface{}{},
+		"outbounds": []interface{}{
+			map[string]interface{}{"tag": "warp", "protocol": "wireguard"},
+			map[string]interface{}{"tag": "direct", "protocol": "freedom"},
+		},
+		"routing": map[string]interface{}{"rules": []interface{}{
+			map[string]interface{}{"outboundTag": "direct"},
+		}},
+	}
+	if err := injectPsiphonWarpProxy(cfg); err != nil {
+		t.Fatal(err)
+	}
+	inbounds := cfg["inbounds"].([]interface{})
+	if len(inbounds) != 1 {
+		t.Fatalf("expected one internal Xray SOCKS inbound, got %d", len(inbounds))
+	}
+	inbound := inbounds[0].(map[string]interface{})
+	if inbound["tag"] != psiphonWarpProxyInboundTag || inbound["listen"] != "127.0.0.1" ||
+		inbound["port"] != psiphonWarpProxyPort || inbound["protocol"] != "socks" {
+		t.Fatalf("unexpected internal inbound: %+v", inbound)
+	}
+	rules := cfg["routing"].(map[string]interface{})["rules"].([]interface{})
+	firstRule := rules[0].(map[string]interface{})
+	if firstRule["outboundTag"] != "warp" ||
+		firstRule["inboundTag"].([]interface{})[0] != psiphonWarpProxyInboundTag {
+		t.Fatalf("internal SOCKS traffic is not explicitly routed to WARP: %+v", firstRule)
+	}
+	runtimeJSON, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	userJSON, err := stripPsiphonWarpProxyRuntime(string(runtimeJSON))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var userConfig map[string]interface{}
+	if err := json.Unmarshal([]byte(userJSON), &userConfig); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(userConfig["inbounds"].([]interface{})); got != 0 {
+		t.Fatalf("generated inbound leaked into user-editable settings: %d", got)
+	}
+	if err := injectPsiphonWarpProxy(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(cfg["inbounds"].([]interface{})); got != 1 {
+		t.Fatalf("recompilation duplicated the generated inbound: %d", got)
+	}
+
+	cfg["outbounds"] = []interface{}{map[string]interface{}{"tag": "direct", "protocol": "freedom"}}
+	if err := injectPsiphonWarpProxy(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(cfg["inbounds"].([]interface{})); got != 0 {
+		t.Fatalf("internal inbound remained after removing WARP: %d", got)
+	}
+	if got := len(cfg["routing"].(map[string]interface{})["rules"].([]interface{})); got != 1 {
+		t.Fatalf("internal WARP routing rule remained after removing WARP: %d", got)
+	}
+}
+
+func TestCompileProtocolRoutingAddsWarpProxyInbound(t *testing.T) {
+	isolateFleetPlan(t)
+	compiled, err := compileProtocolRouting(`{"outbounds":[{"tag":"warp","protocol":"wireguard"}],"routing":{"rules":[]}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg map[string]interface{}
+	if err := json.Unmarshal([]byte(compiled), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	inbounds := cfg["inbounds"].([]interface{})
+	if len(inbounds) != 1 || inbounds[0].(map[string]interface{})["tag"] != psiphonWarpProxyInboundTag {
+		t.Fatalf("compiled Xray config is missing the internal WARP proxy inbound: %v", inbounds)
+	}
+}
+
 func TestPsiphonUserRoutesSendTCPToCountryAndBlockUDPAfterGuards(t *testing.T) {
 	cfg := map[string]interface{}{
 		"outbounds": []interface{}{

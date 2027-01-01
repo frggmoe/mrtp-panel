@@ -104,6 +104,11 @@ func (a *App) handleGetXraySetting(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, err.Error(), http.StatusOK)
 		return
 	}
+	raw, err = stripPsiphonWarpProxyRuntime(raw)
+	if err != nil {
+		jsonError(w, err.Error(), http.StatusOK)
+		return
+	}
 	tags, err := getInboundTagsFromConfig(raw)
 	if err != nil {
 		jsonError(w, err.Error(), http.StatusOK)
@@ -132,9 +137,30 @@ func (a *App) handleUpdateXraySetting(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	xraySetting = unwrapXrayTemplateConfig(xraySetting)
+	previousRaw, err := loadXrayConfigRaw()
+	previousWarp := false
+	if err != nil && !os.IsNotExist(err) {
+		jsonError(w, err.Error(), http.StatusOK)
+		return
+	}
+	if err == nil {
+		previousWarp, err = xrayConfigHasOutboundTag(previousRaw, "warp")
+		if err != nil {
+			jsonError(w, err.Error(), http.StatusOK)
+			return
+		}
+	}
+	updatedWarp, err := xrayConfigHasOutboundTag(xraySetting, "warp")
+	if err != nil {
+		jsonError(w, err.Error(), http.StatusOK)
+		return
+	}
 	if err := saveXrayConfig(xraySetting); err != nil {
 		jsonError(w, i18nWeb("pages.settings.toasts.modifySettings")+": "+err.Error(), http.StatusOK)
 		return
+	}
+	if previousWarp != updatedWarp {
+		restartPsiphonWorkersForWarpChange()
 	}
 	meta := loadPanelXrayMeta()
 	testURL := form.Get("outboundTestUrl")

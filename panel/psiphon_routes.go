@@ -36,7 +36,7 @@ const (
 	psiphonRouteWorkerReadyTimeout = 90 * time.Second
 	psiphonRouteHealthInterval     = 30 * time.Second
 	psiphonRouteHealthTimeout      = 15 * time.Second
-	psiphonRouteHealthFailures     = 2
+	psiphonRouteHealthFailures     = 4
 )
 
 type psiphonUserRoute struct {
@@ -47,11 +47,12 @@ type psiphonUserRoute struct {
 }
 
 type psiphonRouteWorkerInput struct {
-	Mode      string `json:"mode"`
-	Region    string `json:"region"`
-	RawConfig string `json:"raw_config"`
-	DataRoot  string `json:"data_root"`
-	Port      int    `json:"port"`
+	Mode             string `json:"mode"`
+	Region           string `json:"region"`
+	RawConfig        string `json:"raw_config"`
+	DataRoot         string `json:"data_root"`
+	Port             int    `json:"port"`
+	UpstreamProxyURL string `json:"upstream_proxy_url,omitempty"`
 }
 
 type psiphonRouteWorkerOutput struct {
@@ -106,6 +107,67 @@ func psiphonDNSPort(region string) (int, error) {
 		}
 	}
 	return 0, fmt.Errorf("регион Psiphon %q не поддерживается", region)
+}
+
+func psiphonWarpProxyURL() (string, error) {
+	raw, err := loadXrayConfigRaw()
+	if err != nil {
+		if os.IsNotExist(err) {
+			return "", nil
+		}
+		return "", fmt.Errorf("загрузка Xray config для Psiphon: %w", err)
+	}
+	hasWarp, err := xrayConfigHasOutboundTag(raw, "warp")
+	if err != nil {
+		return "", fmt.Errorf("проверка WARP outbound для Psiphon: %w", err)
+	}
+	if !hasWarp {
+		return "", nil
+	}
+	return fmt.Sprintf("socks5://127.0.0.1:%d", psiphonWarpProxyPort), nil
+}
+
+func ensurePsiphonWarpProxyRuntime() (string, error) {
+	upstreamProxyURL, err := psiphonWarpProxyURL()
+	if err != nil || upstreamProxyURL == "" {
+		return upstreamProxyURL, err
+	}
+	data, err := os.ReadFile(xrayConfigPath)
+	if err != nil && !os.IsNotExist(err) {
+		return "", fmt.Errorf("чтение runtime Xray config для Psiphon: %w", err)
+	}
+	configured := false
+	if err == nil {
+		var cfg map[string]interface{}
+		if err := json.Unmarshal(data, &cfg); err != nil {
+			return "", fmt.Errorf("разбор runtime Xray config для Psiphon: %w", err)
+		}
+		inbounds, _ := cfg["inbounds"].([]interface{})
+		routing, _ := cfg["routing"].(map[string]interface{})
+		rules, _ := routing["rules"].([]interface{})
+		hasInbound, hasRule := false, false
+		for _, entry := range inbounds {
+			inbound, _ := entry.(map[string]interface{})
+			if inbound["tag"] == psiphonWarpProxyInboundTag && isPsiphonWarpProxyInbound(inbound) {
+				hasInbound = true
+				break
+			}
+		}
+		for _, entry := range rules {
+			rule, _ := entry.(map[string]interface{})
+			if isPsiphonWarpProxyRule(rule) {
+				hasRule = true
+				break
+			}
+		}
+		configured = hasInbound && hasRule
+	}
+	if !configured {
+		if err := applyPsiphonRuntimeConfig(); err != nil {
+			return "", fmt.Errorf("подготовка локального WARP-прокси для Psiphon: %w", err)
+		}
+	}
+	return upstreamProxyURL, nil
 }
 
 func activePsiphonUserRoutes() ([]psiphonUserRoute, error) {
@@ -204,11 +266,20 @@ func startPsiphonRouteManager() (*psiphonRouteManager, error) {
 		seen[route.Region] = true
 		go func(region string) {
 			if err := manager.EnsureRegion(region); err != nil {
-				log.Printf("Psiphon worker %s startup: %v", region, err)
+				log.Printf("Psiphon worker %s startup: %s", region, sanitizePsiphonNotice(err.Error()))
 			}
 		}(route.Region)
 	}
 	return manager, nil
+}
+
+func restartPsiphonWorkersForWarpChange() {
+	psiphonRouteManagerMu.Lock()
+	manager := psiphonRoutes
+	psiphonRouteManagerMu.Unlock()
+	if manager != nil {
+		manager.RestartWorkers()
+	}
 }
 
 func (m *psiphonRouteManager) Close() {
@@ -292,7 +363,7 @@ func (m *psiphonRouteManager) runWorker(worker *psiphonRouteWorker, port int) {
 				diagnosticsLogged = true
 				go logPsiphonBootstrapDiagnostics(worker.region)
 			}
-			log.Printf("Psiphon worker %s: %v", worker.region, err)
+			log.Printf("Psiphon worker %s: %s", worker.region, sanitizePsiphonNotice(err.Error()))
 			if !psiphonRouteConfigured(worker.region) {
 				m.removeWorker(worker)
 				return
@@ -363,15 +434,17 @@ func (m *psiphonRouteManager) waitForWorker(worker *psiphonRouteWorker, proc *ps
 				continue
 			}
 			failures++
+			log.Printf("Psiphon worker %s health check failed (%d/%d): %s",
+				worker.region, failures, psiphonRouteHealthFailures, sanitizePsiphonNotice(err.Error()))
+			m.setWorkerActive(worker, false)
 			if failures < psiphonRouteHealthFailures {
 				continue
 			}
-			m.setWorkerActive(worker, false)
 			if restartRequested {
 				continue
 			}
 			restartRequested = true
-			log.Printf("Psiphon worker %s health check failed; restarting tunnel", worker.region)
+			log.Printf("Psiphon worker %s health checks failed repeatedly; restarting tunnel", worker.region)
 			if proc.cmd.Process != nil {
 				if killErr := proc.cmd.Process.Kill(); killErr != nil && !errors.Is(killErr, os.ErrProcessDone) {
 					log.Printf("Psiphon worker %s restart request failed: %v", worker.region, killErr)
@@ -408,6 +481,37 @@ func (m *psiphonRouteManager) StopUnused() {
 		}
 	}
 	m.mu.Unlock()
+}
+
+func (m *psiphonRouteManager) RestartWorkers() {
+	routes, err := activePsiphonUserRoutes()
+	if err != nil {
+		log.Printf("Psiphon worker restart route state: %v", err)
+		return
+	}
+	toRestart := make(map[string]bool, len(routes))
+	for _, route := range routes {
+		toRestart[route.Region] = true
+	}
+	affected := make(map[string]bool, len(toRestart))
+	m.mu.Lock()
+	for region, worker := range m.workers {
+		affected[region] = true
+		worker.cancel()
+		delete(m.workers, region)
+	}
+	m.mu.Unlock()
+	for region := range affected {
+		refreshPsiphonFallbackRoutes(region)
+	}
+	for region := range toRestart {
+		region := region
+		go func() {
+			if err := m.EnsureRegion(region); err != nil {
+				log.Printf("Psiphon worker %s restart: %s", region, sanitizePsiphonNotice(err.Error()))
+			}
+		}()
+	}
 }
 
 func (m *psiphonRouteManager) ActivePort(region string) (int, bool) {
@@ -456,12 +560,17 @@ func launchPsiphonRouteWorker(ctx context.Context, region string, port int, mode
 	if err != nil {
 		return nil, err
 	}
+	upstreamProxyURL, err := ensurePsiphonWarpProxyRuntime()
+	if err != nil {
+		return nil, err
+	}
 	config := psiphonRouteWorkerInput{
-		Mode:      mode,
-		Region:    region,
-		RawConfig: loadPanelXrayMeta().PsiphonConfig,
-		DataRoot:  filepath.Join("/var/lib/wdtt/psiphon-routes", strings.ToLower(region)),
-		Port:      port,
+		Mode:             mode,
+		Region:           region,
+		RawConfig:        loadPanelXrayMeta().PsiphonConfig,
+		DataRoot:         filepath.Join("/var/lib/wdtt/psiphon-routes", strings.ToLower(region)),
+		Port:             port,
+		UpstreamProxyURL: upstreamProxyURL,
 	}
 	input, err := json.Marshal(config)
 	if err != nil {
@@ -553,11 +662,16 @@ func probePsiphonRegion(ctx context.Context, region string) (string, string, err
 		return "", "", err
 	}
 	defer os.RemoveAll(dataRoot)
+	upstreamProxyURL, err := ensurePsiphonWarpProxyRuntime()
+	if err != nil {
+		return "", "", err
+	}
 	input, err := json.Marshal(psiphonRouteWorkerInput{
-		Mode:      "test",
-		Region:    region,
-		RawConfig: loadPanelXrayMeta().PsiphonConfig,
-		DataRoot:  dataRoot,
+		Mode:             "test",
+		Region:           region,
+		RawConfig:        loadPanelXrayMeta().PsiphonConfig,
+		DataRoot:         dataRoot,
+		UpstreamProxyURL: upstreamProxyURL,
 	})
 	if err != nil {
 		return "", "", err
@@ -614,7 +728,7 @@ func RunPsiphonRouteWorker() error {
 	if err := os.MkdirAll(input.DataRoot, 0700); err != nil {
 		return writePsiphonWorkerResult(psiphonRouteWorkerOutput{Error: fmt.Sprintf("создание папки Psiphon: %v", err)})
 	}
-	configJSON, err := psiphonConfigForRoute(input.RawConfig, region, input.DataRoot, input.Port)
+	configJSON, err := psiphonConfigForRouteWithUpstream(input.RawConfig, region, input.DataRoot, input.Port, input.UpstreamProxyURL)
 	if err != nil {
 		return writePsiphonWorkerResult(psiphonRouteWorkerOutput{Error: err.Error()})
 	}
@@ -706,6 +820,9 @@ func RunPsiphonRouteWorker() error {
 }
 
 func writePsiphonWorkerResult(result psiphonRouteWorkerOutput) error {
+	if result.Error != "" {
+		result.Error = sanitizePsiphonNotice(result.Error)
+	}
 	return json.NewEncoder(os.Stdout).Encode(result)
 }
 
