@@ -12,14 +12,6 @@
     <template v-if="ObjectUtil.isEmpty(warpModal.warpData)">
         <a-space direction="vertical">
             <a-button icon="api" @click="register()" :loading="warpModal.confirmLoading">Создать напрямую</a-button>
-            <a-select v-model="warpModal.psiphonRegion" placeholder="Выберите страну выхода Psiphon" style="min-width: 260px">
-                <a-select-option v-for="region in warpModal.psiphonRegions" :key="region.code" :value="region.code">
-                    [[ region.name ]] ([[ region.code ]])
-                </a-select-option>
-            </a-select>
-            <a-button icon="api" @click="register(warpModal.psiphonRegion)"
-                      :disabled="!warpModal.psiphonRegion"
-                      :loading="warpModal.confirmLoading">Создать через Psiphon в выбранной стране</a-button>
         </a-space>
     </template>
     <template v-else>
@@ -120,8 +112,6 @@
         warpConfig: null,
         warpOutbound: null,
         psiphonConfig: '',
-        psiphonRegion: '',
-        psiphonRegions: [],
         show() {
             this.visible = true;
             this.warpConfig = null;
@@ -144,12 +134,8 @@
             }
         },
         async getPsiphonConfig() {
-            const [configMsg, regionsMsg] = await Promise.all([
-                HttpUtil.post('/panel/xray/warp/psiphon-config', { op: 'get' }),
-                HttpUtil.post('/panel/xray/warp/psiphon-config', { op: 'regions' }),
-            ]);
+            const configMsg = await HttpUtil.post('/panel/xray/warp/psiphon-config', { op: 'get' });
             if (configMsg.success) this.psiphonConfig = configMsg.obj || '';
-            if (regionsMsg.success) this.psiphonRegions = JSON.parse(regionsMsg.obj);
         },
     };
 
@@ -205,11 +191,10 @@
                 }
                 return reserved;
             },
-            async register(region = '') {
+            async register() {
                 warpModal.loading(true);
                 const keys = Wireguard.generateKeypair();
-                const payload = region ? { ...keys, region } : keys;
-                const msg = await HttpUtil.post('/panel/xray/warp/reg', payload);
+                const msg = await HttpUtil.post('/panel/xray/warp/reg', keys);
                 if (msg.success) {
                     const resp = JSON.parse(msg.obj);
                     warpModal.warpData = resp.data;

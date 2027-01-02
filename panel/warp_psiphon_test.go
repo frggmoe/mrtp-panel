@@ -2,7 +2,6 @@ package panel
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -42,7 +41,7 @@ func TestSanitizePsiphonNoticeHidesURLsAndPaths(t *testing.T) {
 }
 
 func TestPsiphonDefaultBootstrapIsComplete(t *testing.T) {
-	raw, err := psiphonConfigForWarp("", "DE", t.TempDir())
+	raw, err := psiphonConfigForRoute("", "DE", t.TempDir(), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +74,7 @@ func TestPsiphonDefaultBootstrapIsComplete(t *testing.T) {
 	}
 }
 
-func TestPsiphonConfigForWarpPinsRegionAndDisablesFallback(t *testing.T) {
+func TestPsiphonConfigForRoutePinsRegionAndDisablesFallback(t *testing.T) {
 	raw := `{
 		"PropagationChannelId":"channel",
 		"SponsorId":"sponsor",
@@ -93,7 +92,7 @@ func TestPsiphonConfigForWarpPinsRegionAndDisablesFallback(t *testing.T) {
 		"SplitTunnelRegions":["US"],
 		"EnableUpgradeDownload":true
 	}`
-	got, err := psiphonConfigForWarp(raw, " de ", t.TempDir())
+	got, err := psiphonConfigForRoute(raw, " de ", t.TempDir(), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,106 +140,15 @@ func TestPsiphonRouteConfigUsesStableSOCKSPort(t *testing.T) {
 	}
 }
 
-func TestPsiphonRouteConfigUsesWarpUpstreamProxy(t *testing.T) {
-	raw := `{"PropagationChannelId":"channel","SponsorId":"sponsor","TargetServerEntry":"server-entry","UpstreamProxyURL":"socks5://old-proxy:1080"}`
-	configJSON, err := psiphonConfigForRouteWithUpstream(raw, "jp", t.TempDir(), 30017, "socks5://127.0.0.1:32000")
-	if err != nil {
-		t.Fatal(err)
-	}
-	config, err := psiphon.LoadConfig(configJSON)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if config.UpstreamProxyURL != "socks5://127.0.0.1:32000" {
-		t.Fatalf("Psiphon upstream proxy = %q", config.UpstreamProxyURL)
-	}
-}
-
-func TestPsiphonRouteConfigClearsStaleUpstreamWithoutWarp(t *testing.T) {
-	raw := `{"PropagationChannelId":"channel","SponsorId":"sponsor","TargetServerEntry":"server-entry","UpstreamProxyURL":"socks5://127.0.0.1:30003"}`
-	configJSON, err := psiphonConfigForRouteWithUpstream(raw, "jp", t.TempDir(), 30017, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	config, err := psiphon.LoadConfig(configJSON)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if config.UpstreamProxyURL != "" {
-		t.Fatalf("stale upstream proxy remained without Xray WARP: %q", config.UpstreamProxyURL)
-	}
-}
-
-func TestPsiphonRouteConfigPreservesExternalUpstreamWithoutWarp(t *testing.T) {
-	raw := `{"PropagationChannelId":"channel","SponsorId":"sponsor","TargetServerEntry":"server-entry","UpstreamProxyURL":"socks5://external-proxy.test:1080"}`
-	configJSON, err := psiphonConfigForRouteWithUpstream(raw, "jp", t.TempDir(), 30017, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	config, err := psiphon.LoadConfig(configJSON)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if config.UpstreamProxyURL != "socks5://external-proxy.test:1080" {
-		t.Fatalf("external upstream proxy was not preserved: %q", config.UpstreamProxyURL)
-	}
-}
-
-func TestPsiphonLocalRouteProxyDetection(t *testing.T) {
-	for _, rawURL := range []string{
-		"socks5://127.0.0.1:30003",
-		"socks5h://localhost:30017",
-		"http://[::1]:30000",
-	} {
-		if !isPsiphonLocalRouteProxy(rawURL) {
-			t.Fatalf("expected local Psiphon route proxy to be detected: %s", rawURL)
-		}
-	}
-	for _, rawURL := range []string{
-		"socks5://external-proxy.test:1080",
-		"socks5://127.0.0.1:32000",
-		"socks5://127.0.0.1:31017",
-	} {
-		if isPsiphonLocalRouteProxy(rawURL) {
-			t.Fatalf("unexpected local Psiphon route proxy: %s", rawURL)
-		}
-	}
-}
-
-func TestPsiphonUpstreamDiagnosticIdentifiesStaleLocalProxy(t *testing.T) {
-	raw := `{"PropagationChannelId":"channel","SponsorId":"sponsor","TargetServerEntry":"server-entry","UpstreamProxyURL":"socks5://127.0.0.1:30003"}`
-	source, mode, host, port := psiphonUpstreamDiagnostic(raw, "")
-	if source != "custom" || mode != "stale-local-cleared" ||
-		host != "127.0.0.1" || port != 30003 {
-		t.Fatalf("unexpected stale proxy diagnostic: source=%s mode=%s host=%s port=%d",
-			source, mode, host, port)
-	}
-}
-
-func TestPsiphonUpstreamDiagnosticIdentifiesWarpAndExternal(t *testing.T) {
-	raw := `{"PropagationChannelId":"channel","SponsorId":"sponsor","TargetServerEntry":"server-entry","UpstreamProxyURL":"socks5://external-proxy.test:1080"}`
-	source, mode, host, port := psiphonUpstreamDiagnostic(raw, "socks5://127.0.0.1:32000")
-	if source != "custom" || mode != "warp" || host != "127.0.0.1" || port != 32000 {
-		t.Fatalf("unexpected WARP diagnostic: source=%s mode=%s host=%s port=%d",
-			source, mode, host, port)
-	}
-	source, mode, host, port = psiphonUpstreamDiagnostic(raw, "")
-	if source != "custom" || mode != "custom" ||
-		host != "external-proxy.test" || port != 1080 {
-		t.Fatalf("unexpected external diagnostic: source=%s mode=%s host=%s port=%d",
-			source, mode, host, port)
-	}
-}
-
 func TestPsiphonConfigRequiresBootstrapAndCountryCode(t *testing.T) {
 	raw := `{"PropagationChannelId":"channel","SponsorId":"sponsor"}`
-	if _, err := psiphonConfigForWarp(raw, "DE", t.TempDir()); err == nil {
+	if _, err := psiphonConfigForRoute(raw, "DE", t.TempDir(), 0); err == nil {
 		t.Fatal("expected missing server bootstrap configuration to fail")
 	}
-	if _, err := psiphonConfigForWarp(raw, "Germany", t.TempDir()); err == nil {
+	if _, err := psiphonConfigForRoute(raw, "Germany", t.TempDir(), 0); err == nil {
 		t.Fatal("expected non-ISO country code to fail")
 	}
-	if _, err := psiphonConfigForWarp("", "ZZ", t.TempDir()); err == nil {
+	if _, err := psiphonConfigForRoute("", "ZZ", t.TempDir(), 0); err == nil {
 		t.Fatal("expected unsupported egress region to fail")
 	}
 }
@@ -249,7 +157,7 @@ func TestPsiphonAdditionalRegionsAreAccepted(t *testing.T) {
 	raw := `{"PropagationChannelId":"channel","SponsorId":"sponsor","TargetServerEntry":"server-entry"}`
 	for _, region := range []string{"AU", "BE", "CA", "DK", "FI", "FR", "ID", "IN", "JP", "RS", "SE", "SG"} {
 		t.Run(region, func(t *testing.T) {
-			configJSON, err := psiphonConfigForWarp(raw, region, t.TempDir())
+			configJSON, err := psiphonConfigForRoute(raw, region, t.TempDir(), 0)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -259,75 +167,6 @@ func TestPsiphonAdditionalRegionsAreAccepted(t *testing.T) {
 			}
 			if config.EgressRegion != region {
 				t.Fatalf("expected egress region %q, got %q", region, config.EgressRegion)
-			}
-		})
-	}
-}
-
-func TestPsiphonRegionOptionsAreJson(t *testing.T) {
-	data, err := psiphonWarpRegionOptions()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var regions []psiphonWarpRegion
-	if err := json.Unmarshal(data, &regions); err != nil {
-		t.Fatal(err)
-	}
-	expectedAdditionalRegions := map[string]string{
-		"AU": "Австралия",
-		"BE": "Бельгия",
-		"CA": "Канада",
-		"DK": "Дания",
-		"FI": "Финляндия",
-		"FR": "Франция",
-		"ID": "Индонезия",
-		"IN": "Индия",
-		"JP": "Япония",
-		"RS": "Сербия",
-		"SE": "Швеция",
-		"SG": "Сингапур",
-	}
-	foundGermany, foundUS := false, false
-	foundRegions := make(map[string]string, len(regions))
-	for _, region := range regions {
-		foundGermany = foundGermany || region.Code == "DE"
-		foundUS = foundUS || region.Code == "US"
-		foundRegions[region.Code] = region.Name
-	}
-	if !foundGermany || !foundUS {
-		t.Fatalf("expected supported region options to include DE and US: %+v", regions)
-	}
-	for code, name := range expectedAdditionalRegions {
-		if foundRegions[code] != name {
-			t.Errorf("expected region %s to be named %q, got %q", code, name, foundRegions[code])
-		}
-	}
-}
-
-func TestVerifyWarpEgressRegionFailsClosed(t *testing.T) {
-	originalURL := warpEgressCheckURL
-	t.Cleanup(func() { warpEgressCheckURL = originalURL })
-
-	tests := []struct {
-		name string
-		body string
-		want bool
-	}{
-		{name: "matching country", body: "fl=abc\nloc=DE\n", want: true},
-		{name: "different country", body: "loc=US\n", want: false},
-		{name: "country missing", body: "fl=abc\n", want: false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				_, _ = w.Write([]byte(tt.body))
-			}))
-			defer server.Close()
-			warpEgressCheckURL = server.URL
-			err := verifyWarpEgressRegion(context.Background(), server.Client(), "DE")
-			if (err == nil) != tt.want {
-				t.Fatalf("verifyWarpEgressRegion() error = %v, want success %v", err, tt.want)
 			}
 		})
 	}

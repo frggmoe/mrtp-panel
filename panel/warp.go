@@ -194,17 +194,7 @@ func handleWarpAPI(w http.ResponseWriter, r *http.Request, action string) {
 	case "config":
 		resp, err = getWarpConfig()
 	case "reg":
-		region := strings.ToUpper(strings.TrimSpace(form.Get("region")))
-		if region == "" {
-			resp, err = regWarpWithContext(r.Context(), form.Get("privateKey"), form.Get("publicKey"), warpHTTPClient)
-		} else {
-			config := loadPanelXrayMeta().PsiphonConfig
-			err = withPsiphonWarpClient(r.Context(), config, region, func(client *http.Client) error {
-				var registerErr error
-				resp, registerErr = regWarpWithContext(r.Context(), form.Get("privateKey"), form.Get("publicKey"), client)
-				return registerErr
-			})
-		}
+		resp, err = regWarpWithContext(r.Context(), form.Get("privateKey"), form.Get("publicKey"), warpHTTPClient)
 	case "license":
 		resp, err = setWarpLicense(form.Get("license"))
 	case "psiphon-config":
@@ -213,12 +203,8 @@ func handleWarpAPI(w http.ResponseWriter, r *http.Request, action string) {
 			resp = loadPanelXrayMeta().PsiphonConfig
 		case "set":
 			err = setPsiphonConfig(form.Get("config"))
-		case "regions":
-			var regions []byte
-			regions, err = psiphonWarpRegionOptions()
-			resp = string(regions)
 		default:
-			err = fmt.Errorf("укажите операцию get, set или regions")
+			err = fmt.Errorf("укажите операцию get или set")
 		}
 	default:
 		http.NotFound(w, r)

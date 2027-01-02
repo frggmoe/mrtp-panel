@@ -47,12 +47,11 @@ type psiphonUserRoute struct {
 }
 
 type psiphonRouteWorkerInput struct {
-	Mode             string `json:"mode"`
-	Region           string `json:"region"`
-	RawConfig        string `json:"raw_config"`
-	DataRoot         string `json:"data_root"`
-	Port             int    `json:"port"`
-	UpstreamProxyURL string `json:"upstream_proxy_url,omitempty"`
+	Mode      string `json:"mode"`
+	Region    string `json:"region"`
+	RawConfig string `json:"raw_config"`
+	DataRoot  string `json:"data_root"`
+	Port      int    `json:"port"`
 }
 
 type psiphonRouteWorkerOutput struct {
@@ -107,67 +106,6 @@ func psiphonDNSPort(region string) (int, error) {
 		}
 	}
 	return 0, fmt.Errorf("регион Psiphon %q не поддерживается", region)
-}
-
-func psiphonWarpProxyURL() (string, error) {
-	raw, err := loadXrayConfigRaw()
-	if err != nil {
-		if os.IsNotExist(err) {
-			return "", nil
-		}
-		return "", fmt.Errorf("загрузка Xray config для Psiphon: %w", err)
-	}
-	hasWarp, err := xrayConfigHasOutboundTag(raw, "warp")
-	if err != nil {
-		return "", fmt.Errorf("проверка WARP outbound для Psiphon: %w", err)
-	}
-	if !hasWarp {
-		return "", nil
-	}
-	return fmt.Sprintf("socks5://127.0.0.1:%d", psiphonWarpProxyPort), nil
-}
-
-func ensurePsiphonWarpProxyRuntime() (string, error) {
-	upstreamProxyURL, err := psiphonWarpProxyURL()
-	if err != nil || upstreamProxyURL == "" {
-		return upstreamProxyURL, err
-	}
-	data, err := os.ReadFile(xrayConfigPath)
-	if err != nil && !os.IsNotExist(err) {
-		return "", fmt.Errorf("чтение runtime Xray config для Psiphon: %w", err)
-	}
-	configured := false
-	if err == nil {
-		var cfg map[string]interface{}
-		if err := json.Unmarshal(data, &cfg); err != nil {
-			return "", fmt.Errorf("разбор runtime Xray config для Psiphon: %w", err)
-		}
-		inbounds, _ := cfg["inbounds"].([]interface{})
-		routing, _ := cfg["routing"].(map[string]interface{})
-		rules, _ := routing["rules"].([]interface{})
-		hasInbound, hasRule := false, false
-		for _, entry := range inbounds {
-			inbound, _ := entry.(map[string]interface{})
-			if inbound["tag"] == psiphonWarpProxyInboundTag && isPsiphonWarpProxyInbound(inbound) {
-				hasInbound = true
-				break
-			}
-		}
-		for _, entry := range rules {
-			rule, _ := entry.(map[string]interface{})
-			if isPsiphonWarpProxyRule(rule) {
-				hasRule = true
-				break
-			}
-		}
-		configured = hasInbound && hasRule
-	}
-	if !configured {
-		if err := applyPsiphonRuntimeConfig(); err != nil {
-			return "", fmt.Errorf("подготовка локального WARP-прокси для Psiphon: %w", err)
-		}
-	}
-	return upstreamProxyURL, nil
 }
 
 func activePsiphonUserRoutes() ([]psiphonUserRoute, error) {
@@ -271,15 +209,6 @@ func startPsiphonRouteManager() (*psiphonRouteManager, error) {
 		}(route.Region)
 	}
 	return manager, nil
-}
-
-func restartPsiphonWorkersForWarpChange() {
-	psiphonRouteManagerMu.Lock()
-	manager := psiphonRoutes
-	psiphonRouteManagerMu.Unlock()
-	if manager != nil {
-		manager.RestartWorkers()
-	}
 }
 
 func (m *psiphonRouteManager) Close() {
@@ -483,37 +412,6 @@ func (m *psiphonRouteManager) StopUnused() {
 	m.mu.Unlock()
 }
 
-func (m *psiphonRouteManager) RestartWorkers() {
-	routes, err := activePsiphonUserRoutes()
-	if err != nil {
-		log.Printf("Psiphon worker restart route state: %v", err)
-		return
-	}
-	toRestart := make(map[string]bool, len(routes))
-	for _, route := range routes {
-		toRestart[route.Region] = true
-	}
-	affected := make(map[string]bool, len(toRestart))
-	m.mu.Lock()
-	for region, worker := range m.workers {
-		affected[region] = true
-		worker.cancel()
-		delete(m.workers, region)
-	}
-	m.mu.Unlock()
-	for region := range affected {
-		refreshPsiphonFallbackRoutes(region)
-	}
-	for region := range toRestart {
-		region := region
-		go func() {
-			if err := m.EnsureRegion(region); err != nil {
-				log.Printf("Psiphon worker %s restart: %s", region, sanitizePsiphonNotice(err.Error()))
-			}
-		}()
-	}
-}
-
 func (m *psiphonRouteManager) ActivePort(region string) (int, bool) {
 	port, err := psiphonRegionPort(region)
 	if err != nil {
@@ -560,17 +458,12 @@ func launchPsiphonRouteWorker(ctx context.Context, region string, port int, mode
 	if err != nil {
 		return nil, err
 	}
-	upstreamProxyURL, err := ensurePsiphonWarpProxyRuntime()
-	if err != nil {
-		return nil, err
-	}
 	config := psiphonRouteWorkerInput{
-		Mode:             mode,
-		Region:           region,
-		RawConfig:        loadPanelXrayMeta().PsiphonConfig,
-		DataRoot:         filepath.Join("/var/lib/wdtt/psiphon-routes", strings.ToLower(region)),
-		Port:             port,
-		UpstreamProxyURL: upstreamProxyURL,
+		Mode:      mode,
+		Region:    region,
+		RawConfig: loadPanelXrayMeta().PsiphonConfig,
+		DataRoot:  filepath.Join("/var/lib/wdtt/psiphon-routes", strings.ToLower(region)),
+		Port:      port,
 	}
 	input, err := json.Marshal(config)
 	if err != nil {
@@ -662,16 +555,11 @@ func probePsiphonRegion(ctx context.Context, region string) (string, string, err
 		return "", "", err
 	}
 	defer os.RemoveAll(dataRoot)
-	upstreamProxyURL, err := ensurePsiphonWarpProxyRuntime()
-	if err != nil {
-		return "", "", err
-	}
 	input, err := json.Marshal(psiphonRouteWorkerInput{
-		Mode:             "test",
-		Region:           region,
-		RawConfig:        loadPanelXrayMeta().PsiphonConfig,
-		DataRoot:         dataRoot,
-		UpstreamProxyURL: upstreamProxyURL,
+		Mode:      "test",
+		Region:    region,
+		RawConfig: loadPanelXrayMeta().PsiphonConfig,
+		DataRoot:  dataRoot,
 	})
 	if err != nil {
 		return "", "", err
@@ -725,13 +613,10 @@ func RunPsiphonRouteWorker() error {
 	if _, err := psiphonRegionPort(region); err != nil {
 		return writePsiphonWorkerResult(psiphonRouteWorkerOutput{Error: err.Error()})
 	}
-	configSource, upstreamMode, upstreamHost, upstreamPort := psiphonUpstreamDiagnostic(input.RawConfig, input.UpstreamProxyURL)
-	log.Printf("[Psiphon %s startup] config=%s upstream=%s host=%s port=%d",
-		region, configSource, upstreamMode, upstreamHost, upstreamPort)
 	if err := os.MkdirAll(input.DataRoot, 0700); err != nil {
 		return writePsiphonWorkerResult(psiphonRouteWorkerOutput{Error: fmt.Sprintf("создание папки Psiphon: %v", err)})
 	}
-	configJSON, err := psiphonConfigForRouteWithUpstream(input.RawConfig, region, input.DataRoot, input.Port, input.UpstreamProxyURL)
+	configJSON, err := psiphonConfigForRoute(input.RawConfig, region, input.DataRoot, input.Port)
 	if err != nil {
 		return writePsiphonWorkerResult(psiphonRouteWorkerOutput{Error: err.Error()})
 	}
