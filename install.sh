@@ -203,7 +203,11 @@ if [[ "$REQUESTED_ROLE" == node || "$REQUESTED_ROLE" == combined ]] && ! command
       https://codeload.github.com/SoftEtherVPN/SoftEtherVPN_Stable/tar.gz/refs/tags/v4.44-9807-rtm \
       -o "$SOFTETHER_TMP/source.tar.gz"
     tar -xzf "$SOFTETHER_TMP/source.tar.gz" -C "$SOFTETHER_TMP"
-    (cd "$SOFTETHER_TMP"/SoftEtherVPN_Stable-4.44-9807-rtm && ./configure && make -j2 && make install)
+    (cd "$SOFTETHER_TMP"/SoftEtherVPN_Stable-4.44-9807-rtm &&
+      ./configure &&
+      sed -i '/^CFLAGS[[:space:]]*=/{s/$/ -std=gnu99/}' Makefile &&
+      make -j2 &&
+      make install)
     cat >/etc/systemd/system/softether-vpnclient.service <<'UNIT'
 [Unit]
 Description=SoftEther VPN Client
