@@ -227,15 +227,16 @@ def add_node(payload):
             if transfer.returncode:raise ValueError('Не удалось передать пакет установки')
             script="set -eu; if test -f /etc/wdtt/panel.db; then test \"$(cat /etc/wdtt/role 2>/dev/null)\" = node; fi; export WDTT_PROTOCOLS='' WDTT_FRONTEND=local; install -d -m 700 /opt/wdtt-panel/node-source; tar -xzf /root/.wdtt-node-source.tar.gz -C /opt/wdtt-panel/node-source; exec bash /opt/wdtt-panel/node-source/install.sh node"
             remote_script=folder/'deploy.sh';remote_script.write_text(script)
+            node['status']='installing'
+            s['nodes'].append(node);atomic(ROOT/'state.json',s)
             result=subprocess.run(ssh_args(node)+['umask 077; cat > /root/.wdtt-node-deploy.sh; nohup sh /root/.wdtt-node-deploy.sh > /root/.wdtt-node-deploy.log 2>&1 < /dev/null &'],input=script,capture_output=True,text=True,timeout=30)
             if result.returncode:raise ValueError('Не удалось запустить установщик ноды')
-            node['status']='installing'
         else:
             snap=remote(node,{'op':'state'})
             if snap['role']!='node':raise ValueError('Подключается только установка в режиме node')
             adopt_users(node,snap)
             node['status']='ready'
-        s['nodes'].append(node);atomic(ROOT/'state.json',s)
+            s['nodes'].append(node);atomic(ROOT/'state.json',s)
     return public_node(node)
 
 def add_api_node(payload):

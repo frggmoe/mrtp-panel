@@ -1,4 +1,5 @@
 import json
+import subprocess
 import tempfile
 import sqlite3
 import unittest
@@ -132,5 +133,37 @@ class FleetTests(unittest.TestCase):
             for url in ('http://node.example','https://user:pass@node.example','https://node.example/path','https://node.example?token=abc'):
                 with self.assertRaises(ValueError):fleet.add_api_node(dict(name='Node',api_url=url,api_key='wdtt_api_'+'A'*43))
             remote.assert_not_called()
+
+    def test_deploy_timeout_persists_installing_node_and_blocks_second_deploy(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);fleet.ROOT=root/'fleet';fleet.CONTROLLER=root/'controller';fleet.BASE=root/'base'
+            fleet.ROOT.mkdir();fleet.CONTROLLER.mkdir();fleet.BASE.mkdir()
+            (fleet.CONTROLLER/'node-source.tar.gz').write_bytes(b'node-source')
+            def command(args,**kwargs):
+                if args[0]=='ssh-keygen' and '-f' in args:
+                    key=Path(args[args.index('-f')+1]);key.with_suffix('.pub').write_text('ssh-ed25519 AAAA')
+                    return ''
+                if args[0]=='ssh-keyscan':return '89.110.78.97 ssh-ed25519 AAAA'
+                if args[0]=='ssh-keygen' and '-lf' in args:return '256 SHA256:one root (ED25519)'
+                raise AssertionError(args)
+            def run(args,**kwargs):
+                if args[0]=='sshpass':
+                    return subprocess.CompletedProcess(args,0,'a'*32+'\n'+'b'*32+'\n','')
+                if 'cat > /root/.wdtt-node-source.tar.gz' in args[-1]:
+                    return subprocess.CompletedProcess(args,0,'','')
+                if 'nohup sh /root/.wdtt-node-deploy.sh' in args[-1]:
+                    raise subprocess.TimeoutExpired(args,30)
+                raise AssertionError(args)
+            payload=dict(name='Node',address='89.110.78.97',ssh_port=22,password='root-password',deploy=True)
+            with patch.object(fleet,'command',side_effect=command),patch.object(fleet.subprocess,'run',side_effect=run):
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    fleet.add_node(payload)
+            nodes=fleet.state()['nodes']
+            self.assertEqual(len(nodes),1)
+            self.assertEqual((nodes[0]['address'],nodes[0]['ssh_port'],nodes[0]['status']),('89.110.78.97',22,'installing'))
+            with patch.object(fleet,'command') as command_mock,patch.object(fleet.subprocess,'run') as run_mock:
+                with self.assertRaisesRegex(ValueError,'Эта VPS уже добавлена'):
+                    fleet.add_node(payload)
+            command_mock.assert_not_called();run_mock.assert_not_called()
 
 if __name__=='__main__':unittest.main()
