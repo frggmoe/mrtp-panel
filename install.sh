@@ -179,8 +179,15 @@ export DEBIAN_FRONTEND=noninteractive
 step "Установка пакетов"
 apt-get update -qq
 apt-get install -y -qq ca-certificates curl git python3 openssl openssh-client sshpass iproute2 iptables nftables wireguard-tools unzip build-essential cmake pkg-config libssl-dev libreadline-dev libncurses-dev zlib1g-dev isc-dhcp-client util-linux
-if ! apt-get install -y -qq 3proxy; then
-    printf 'Предупреждение: пакет 3proxy недоступен; SoftEther SOCKS POC будет недоступен до ручной установки 3proxy.\n' >&2
+if ! command -v 3proxy >/dev/null 2>&1 && ! apt-get install -y -qq 3proxy; then
+    step "Сборка 3proxy из официального source"
+    PROXY_TMP=$(mktemp -d /tmp/wdtt-3proxy.XXXXXX)
+    curl -fL --retry 3 --connect-timeout 20 \
+      https://codeload.github.com/3proxy/3proxy/tar.gz/refs/tags/0.9.5 \
+      -o "$PROXY_TMP/source.tar.gz"
+    tar -xzf "$PROXY_TMP/source.tar.gz" -C "$PROXY_TMP"
+    (cd "$PROXY_TMP"/3proxy-0.9.5 && ln -s Makefile.Linux Makefile && make -j2 && make install)
+    rm -rf -- "$PROXY_TMP"
 fi
 # Go's checksums pinned here: go.dev no longer serves them as plain files.
 case $(uname -m) in x86_64) GO_ARCH=amd64; XRAY_ARCH=64; GO_CHECKSUM=9849f4e04ee35303714e34fbc3ac8ab44ea3e448a95aa182f91e3b9b79c710ec;; aarch64) GO_ARCH=arm64; XRAY_ARCH=arm64-v8a; GO_CHECKSUM=6c2f29b458b5add0835f18b776f69c8881a6d88428f1484a6da55755e620757e;; *) echo 'Неподдерживаемая архитектура'; exit 1;; esac
@@ -193,10 +200,10 @@ if [[ "$REQUESTED_ROLE" == node || "$REQUESTED_ROLE" == combined ]] && ! command
     step "Установка SoftEther VPN Client"
     SOFTETHER_TMP=$(mktemp -d /tmp/wdtt-softether.XXXXXX)
     curl -fL --retry 3 --connect-timeout 20 \
-      https://github.com/SoftEtherVPN/SoftEtherVPN_Stable/archive/refs/tags/v4.44-9807.tar.gz \
+      https://codeload.github.com/SoftEtherVPN/SoftEtherVPN_Stable/tar.gz/refs/tags/v4.44-9807-rtm \
       -o "$SOFTETHER_TMP/source.tar.gz"
     tar -xzf "$SOFTETHER_TMP/source.tar.gz" -C "$SOFTETHER_TMP"
-    (cd "$SOFTETHER_TMP"/SoftEtherVPN_Stable-4.44-9807 && ./configure && make -j2 && make install)
+    (cd "$SOFTETHER_TMP"/SoftEtherVPN_Stable-4.44-9807-rtm && ./configure && make -j2 && make install)
     cat >/etc/systemd/system/softether-vpnclient.service <<'UNIT'
 [Unit]
 Description=SoftEther VPN Client
