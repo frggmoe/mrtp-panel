@@ -178,12 +178,43 @@ mapfile -t SELECTED < <(python3 -c 'import json,sys; [print(p) for p in json.loa
 export DEBIAN_FRONTEND=noninteractive
 step "Установка пакетов"
 apt-get update -qq
-apt-get install -y -qq ca-certificates curl git python3 openssl openssh-client sshpass iproute2 iptables nftables wireguard-tools unzip build-essential cmake pkg-config libssl-dev
+apt-get install -y -qq ca-certificates curl git python3 openssl openssh-client sshpass iproute2 iptables nftables wireguard-tools unzip build-essential cmake pkg-config libssl-dev libreadline-dev libncurses-dev zlib1g-dev isc-dhcp-client util-linux
+if ! apt-get install -y -qq 3proxy; then
+    printf 'Предупреждение: пакет 3proxy недоступен; SoftEther SOCKS POC будет недоступен до ручной установки 3proxy.\n' >&2
+fi
 # Go's checksums pinned here: go.dev no longer serves them as plain files.
 case $(uname -m) in x86_64) GO_ARCH=amd64; XRAY_ARCH=64; GO_CHECKSUM=9849f4e04ee35303714e34fbc3ac8ab44ea3e448a95aa182f91e3b9b79c710ec;; aarch64) GO_ARCH=arm64; XRAY_ARCH=arm64-v8a; GO_CHECKSUM=6c2f29b458b5add0835f18b776f69c8881a6d88428f1484a6da55755e620757e;; *) echo 'Неподдерживаемая архитектура'; exit 1;; esac
 WDTT_GO_DIR=/usr/local/go
 if [[ ! -x "$WDTT_GO_DIR/bin/go" ]] || [[ $("$WDTT_GO_DIR/bin/go" version) != *go1.26.11* ]]; then
     WDTT_GO_DIR=/usr/local/lib/wdtt/toolchains/go
+fi
+
+if [[ "$REQUESTED_ROLE" == node || "$REQUESTED_ROLE" == combined ]] && ! command -v vpnclient >/dev/null 2>&1; then
+    step "Установка SoftEther VPN Client"
+    SOFTETHER_TMP=$(mktemp -d /tmp/wdtt-softether.XXXXXX)
+    curl -fL --retry 3 --connect-timeout 20 \
+      https://github.com/SoftEtherVPN/SoftEtherVPN_Stable/archive/refs/tags/v4.44-9807.tar.gz \
+      -o "$SOFTETHER_TMP/source.tar.gz"
+    tar -xzf "$SOFTETHER_TMP/source.tar.gz" -C "$SOFTETHER_TMP"
+    (cd "$SOFTETHER_TMP"/SoftEtherVPN_Stable-4.44-9807 && ./configure && make -j2 && make install)
+    cat >/etc/systemd/system/softether-vpnclient.service <<'UNIT'
+[Unit]
+Description=SoftEther VPN Client
+After=network.target
+
+[Service]
+Type=forking
+ExecStart=/usr/bin/vpnclient start
+ExecStop=/usr/bin/vpnclient stop
+KillMode=process
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+    systemctl daemon-reload
+    systemctl enable --now softether-vpnclient.service
+    rm -rf -- "$SOFTETHER_TMP"
 fi
 if [[ ! -x "$WDTT_GO_DIR/bin/go" ]] || [[ $("$WDTT_GO_DIR/bin/go" version) != *go1.26.11* ]]; then
     GO_ARCHIVE=$(mktemp /tmp/wdtt-go.XXXXXX.tar.gz)

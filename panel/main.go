@@ -65,6 +65,25 @@ func Run() error {
 		} else {
 			defer psiphonManager.Close()
 		}
+		softEtherManager, err := startSoftEtherRouteManager()
+		if err != nil {
+			log.Printf("SoftEther route manager: %v", err)
+		} else {
+			defer softEtherManager.Close()
+			softRoutes, routeErr := activeSoftEtherUserRoutes()
+			if routeErr != nil {
+				log.Printf("SoftEther route state: %v", routeErr)
+			} else if len(softRoutes) > 0 {
+				for _, route := range softRoutes {
+					if err := softEtherManager.EnsureCountry(route.Country); err != nil {
+						log.Printf("SoftEther worker %s startup: %v", route.Country, err)
+					}
+				}
+				if err := applySoftEtherRuntimeConfig(); err != nil {
+					log.Printf("SoftEther route runtime: %v", err)
+				}
+			}
+		}
 		go func() {
 			for {
 				if err := syncProtocolXray(); err != nil {
@@ -205,6 +224,9 @@ func Run() error {
 	mux.HandleFunc(api+"users/reset-traffic", app.requireAuthCSRF(app.handleUserResetTraffic))
 	mux.HandleFunc(api+"users/delete", app.requireAuthCSRF(app.handleUserDelete))
 	mux.HandleFunc(api+"psiphon-user-route", app.requireAuthCSRF(app.handlePsiphonUserRoute))
+	mux.HandleFunc(api+"softether-poc", app.requireAuthCSRF(app.handleSoftEtherPoc))
+	mux.HandleFunc(api+"softether-user-route", app.requireAuthCSRF(app.handleSoftEtherUserRoute))
+	mux.HandleFunc(api+"warp-user-route", app.requireAuthCSRF(app.handleWarpUserRoute))
 	mux.HandleFunc(api+"password/main", app.requireAuthCSRF(app.handleMainPassword))
 	mux.HandleFunc(api+"password/panel", app.requireAuthCSRF(app.handlePanelPassword))
 	mux.HandleFunc(api+"xray/versions", app.requireAuthCSRF(app.handleXrayVersions))

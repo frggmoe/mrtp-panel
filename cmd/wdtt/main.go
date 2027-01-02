@@ -13,6 +13,13 @@ import (
 )
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == panel.SoftEtherRouteWorkerArg {
+		if err := panel.RunSoftEtherRouteWorker(); err != nil {
+			log.Printf("[SOFTETHER] route worker: %v", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == panel.PsiphonRouteWorkerArg {
 		if err := panel.RunPsiphonRouteWorker(); err != nil {
 			log.Printf("[PSIPHON] route worker: %v", err)

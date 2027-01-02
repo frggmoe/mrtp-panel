@@ -1130,11 +1130,59 @@ func (a *App) savePsiphonUserRoute(w http.ResponseWriter, r *http.Request, subID
 		jsonError(w, oldErr.Error(), http.StatusInternalServerError)
 		return
 	}
+	var oldSECountry string
+	var oldSEFallback bool
+	oldSEErr := panelDB.QueryRow(`SELECT country,fallback_direct FROM softether_user_routes WHERE sub_id=?`, subID).Scan(&oldSECountry, &oldSEFallback)
+	oldSEExists := oldSEErr == nil
+	if oldSEErr != nil && oldSEErr != sql.ErrNoRows {
+		jsonError(w, oldSEErr.Error(), http.StatusInternalServerError)
+		return
+	}
+	var oldWarpData, oldWarpConfig string
+	var oldWarpFallback bool
+	oldWarpErr := panelDB.QueryRow(`SELECT warp_data,warp_config,fallback_direct FROM warp_user_routes WHERE sub_id=?`, subID).Scan(&oldWarpData, &oldWarpConfig, &oldWarpFallback)
+	oldWarpExists := oldWarpErr == nil
+	if oldWarpErr != nil && oldWarpErr != sql.ErrNoRows {
+		jsonError(w, oldWarpErr.Error(), http.StatusInternalServerError)
+		return
+	}
+	restoreWarp := func() error {
+		if oldWarpExists {
+			_, err := panelDB.Exec(`INSERT INTO warp_user_routes(sub_id,warp_data,warp_config,fallback_direct) VALUES(?,?,?,?)
+				ON CONFLICT(sub_id) DO UPDATE SET warp_data=excluded.warp_data,warp_config=excluded.warp_config,fallback_direct=excluded.fallback_direct`,
+				subID, oldWarpData, oldWarpConfig, oldWarpFallback)
+			return err
+		}
+		_, err := panelDB.Exec(`DELETE FROM warp_user_routes WHERE sub_id=?`, subID)
+		return err
+	}
+	restoreSoftEther := func() error {
+		if oldSEExists {
+			_, err := panelDB.Exec(`INSERT INTO softether_user_routes(sub_id,country,fallback_direct) VALUES(?,?,?)
+				ON CONFLICT(sub_id) DO UPDATE SET country=excluded.country,fallback_direct=excluded.fallback_direct`,
+				subID, oldSECountry, oldSEFallback)
+			return err
+		}
+		_, err := panelDB.Exec(`DELETE FROM softether_user_routes WHERE sub_id=?`, subID)
+		return err
+	}
+	if _, err := panelDB.Exec(`DELETE FROM softether_user_routes WHERE sub_id=?`, subID); err != nil {
+		jsonError(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if _, err := panelDB.Exec(`DELETE FROM warp_user_routes WHERE sub_id=?`, subID); err != nil {
+		jsonError(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
 	if enabled {
 		_, err := panelDB.Exec(`INSERT INTO psiphon_user_routes(sub_id,region,fallback_direct) VALUES(?,?,?)
 			ON CONFLICT(sub_id) DO UPDATE SET region=excluded.region,fallback_direct=excluded.fallback_direct`,
 			subID, region, fallbackDirect)
 		if err != nil {
+			if enabled {
+				_ = restoreSoftEther()
+				_ = restoreWarp()
+			}
 			if manager != nil {
 				manager.StopUnused()
 			}
@@ -1158,6 +1206,12 @@ func (a *App) savePsiphonUserRoute(w http.ResponseWriter, r *http.Request, subID
 		}
 		if rollbackErr != nil {
 			log.Printf("Psiphon route database rollback for %s: %v", subID, rollbackErr)
+		}
+		if rollbackErr := restoreSoftEther(); rollbackErr != nil {
+			log.Printf("SoftEther route rollback for %s: %v", subID, rollbackErr)
+		}
+		if rollbackErr := restoreWarp(); rollbackErr != nil {
+			log.Printf("WARP route rollback for %s: %v", subID, rollbackErr)
 		}
 		if rollbackErr := applyPsiphonRuntimeConfig(); rollbackErr != nil {
 			log.Printf("Psiphon route rollback for %s: %v", subID, rollbackErr)

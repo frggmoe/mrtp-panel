@@ -164,6 +164,14 @@
     </a-tab-pane>
     <a-tab-pane v-if="userForm.sub_id && psiphonRoute.available" key="psiphon" tab="Маршрут">
       <a-form layout="horizontal" :colon="false" :label-col="{ md: {span:8} }" :wrapper-col="{ md: {span:14} }">
+        <a-form-item label="Провайдер маршрута">
+          <a-select v-model="routeProvider" :disabled="psiphonRoute.loading || softetherRoute.loading || psiphonRoute.saving || softetherRoute.saving" :dropdown-class-name="themeSwitcher.currentTheme">
+            <a-select-option value="psiphon">Psiphon</a-select-option>
+            <a-select-option value="softether" :disabled="!softetherRoute.available">SoftEther VPN Gate</a-select-option>
+            <a-select-option value="warp" :disabled="!warpRoute.available || warpRoute.global_warp_enabled">WARP per-user</a-select-option>
+          </a-select>
+        </a-form-item>
+        <div v-if="routeProvider==='psiphon'">
         <a-form-item label="Использовать Psiphon">
           <a-switch v-model="psiphonRoute.enabled" :disabled="psiphonRoute.loading || psiphonRoute.saving"></a-switch>
           <div class="text-muted" style="font-size:12px;margin-top:6px">
@@ -194,6 +202,54 @@
           <a-button type="primary" icon="save" :loading="psiphonRoute.saving" :disabled="psiphonRoute.loading || (psiphonRoute.enabled && !psiphonRoute.region)" @click="savePsiphonRoute" style="display:inline-flex;align-items:center;justify-content:center">Сохранить и применить</a-button>
           <a-button icon="experiment" :loading="psiphonRoute.testing" :disabled="psiphonRoute.loading || psiphonRoute.saving || !psiphonRoute.region" @click="testPsiphonRoute" style="display:inline-flex;align-items:center;justify-content:center">Тест страны</a-button>
         </a-space>
+        </div>
+        <div v-if="routeProvider==='softether'">
+          <a-form-item label="Использовать SoftEther">
+            <a-switch v-model="softetherRoute.enabled" :disabled="softetherRoute.loading || softetherRoute.saving"></a-switch>
+            <div class="text-muted" style="font-size:12px;margin-top:6px">VPS подключается как SoftEther client к публичному VPN Gate relay list.</div>
+          </a-form-item>
+          <a-form-item v-if="softetherRoute.enabled" label="Страна выхода">
+            <a-select v-model="softetherRoute.country" :loading="softetherRoute.loading" :disabled="softetherRoute.loading || softetherRoute.saving || softetherRoute.testing" placeholder="Выберите страну" :dropdown-class-name="themeSwitcher.currentTheme">
+              <a-select-option v-for="country in softetherRoute.countries" :key="country.code" :value="country.code">[[ country.name || country.code ]] ([[ country.code ]]) · [[ country.count ]]</a-select-option>
+            </a-select>
+          </a-form-item>
+          <a-form-item v-if="softetherRoute.enabled" label="При отказе SoftEther">
+            <a-switch v-model="softetherRoute.fallback_direct" :disabled="softetherRoute.loading || softetherRoute.saving"></a-switch>
+            <div class="text-muted" style="font-size:12px;margin-top:6px">Если включено, при недоступности worker трафик идёт по обычному маршруту Xray.</div>
+          </a-form-item>
+          <a-alert type="warning" show-icon message="TCP и DNS через DoH идут через выбранный VPN Gate relay; остальной UDP блокируется." style="margin-bottom:16px"></a-alert>
+          <div v-if="softetherRoute.testResult" class="ant-alert ant-alert-success" style="margin-bottom:16px;background-color:#237804;border-color:#237804;color:#fff">[[ softetherRoute.testResult ]]</div>
+          <a-space>
+            <a-button type="primary" icon="save" :loading="softetherRoute.saving" :disabled="softetherRoute.loading || (softetherRoute.enabled && !softetherRoute.country)" @click="saveSoftEtherRoute">Сохранить и применить</a-button>
+            <a-button icon="experiment" :loading="softetherRoute.testing" :disabled="softetherRoute.loading || softetherRoute.saving || !softetherRoute.country" @click="testSoftEtherRoute">Тест страны</a-button>
+          </a-space>
+        </div>
+        <div v-if="routeProvider==='warp'">
+          <a-form-item label="Использовать WARP">
+            <a-switch v-model="warpRoute.enabled" :disabled="warpRoute.loading || warpRoute.saving || warpRoute.global_warp_enabled"></a-switch>
+            <div class="text-muted" style="font-size:12px;margin-top:6px">Для пользователя создаётся отдельный Cloudflare WARP device identity и отдельный Xray WireGuard outbound.</div>
+          </a-form-item>
+          <a-alert v-if="warpRoute.global_warp_enabled" type="warning" show-icon message="Глобальный WARP включён. Per-user WARP нельзя включить, пока глобальный WARP не выключен." style="margin-bottom:16px"></a-alert>
+          <a-alert v-else type="info" show-icon message="При включении создаётся отдельная регистрация Cloudflare WARP для этого пользователя. TCP и UDP идут через его отдельный WARP outbound." style="margin-bottom:16px"></a-alert>
+          <a-space>
+            <a-button type="primary" icon="save" :loading="warpRoute.saving" :disabled="warpRoute.loading || warpRoute.global_warp_enabled" @click="saveWarpRoute">Сохранить и применить</a-button>
+          </a-space>
+        </div>
+      </a-form>
+    </a-tab-pane>
+    <a-tab-pane v-if="userForm.sub_id && softetherPoc.available" key="softether" tab="SoftEther POC">
+      <a-form layout="horizontal" :colon="false" :label-col="{ md: {span:8} }" :wrapper-col="{ md: {span:14} }">
+        <a-alert type="info" show-icon message="Проверка POC: VPS загружает официальный VPN Gate public relay list, выбирает сервер в стране, создаёт временный virtual NIC/account, подключается как SoftEther client и удаляет account/NIC. Маршрут Xray и сохранение параметров не выполняются." style="margin-bottom:16px"></a-alert>
+        <a-form-item label="Страна выхода">
+          <a-select v-model="softetherPoc.country" :loading="softetherPoc.loading" :disabled="softetherPoc.loading || softetherPoc.testing" placeholder="Любая страна" :dropdown-class-name="themeSwitcher.currentTheme">
+            <a-select-option value="">Любая страна</a-select-option>
+            <a-select-option v-for="country in softetherPoc.countries" :key="country.code" :value="country.code">[[ country.name || country.code ]] ([[ country.code ]]) · [[ country.count ]]</a-select-option>
+          </a-select>
+        </a-form-item>
+        <div v-if="softetherPoc.testResult" class="ant-alert ant-alert-success" style="margin-bottom:16px;background-color:#237804;border-color:#237804;color:#fff">
+          [[ softetherPoc.testResult ]]
+        </div>
+        <a-button type="primary" icon="experiment" :loading="softetherPoc.testing" :disabled="softetherPoc.loading || softetherPoc.testing" @click="testSoftEtherPoc" style="display:inline-flex;align-items:center;justify-content:center">Проверить публичный VPN Gate</a-button>
       </a-form>
     </a-tab-pane>
   </a-tabs>
@@ -264,6 +320,10 @@
       apiLink: '',
       linkSnapshot: null,
       psiphonRoute: { available:false, enabled:false, region:'', fallback_direct:false, regions:[], loading:false, saving:false, testing:false, testResult:'' },
+      softetherPoc: { available:false, country:'', countries:[], loading:false, testing:false, testResult:'' },
+      softetherRoute: { available:false, enabled:false, country:'', fallback_direct:false, countries:[], loading:false, saving:false, testing:false, testResult:'' },
+      warpRoute: { available:false, enabled:false, global_warp_enabled:false, loading:false, saving:false },
+      routeProvider: 'psiphon',
       userForm: {
         inbounds: [],
         connections: [],
@@ -362,7 +422,7 @@
       async 'userModal.visible'(visible) {
         if(!visible){this.qrVisible='';return;}
         const form = this.userForm;
-        if (!form.sub_id && this.userModal.activeTab === 'psiphon') this.userModal.activeTab = 'main';
+        if (!form.sub_id && (this.userModal.activeTab === 'psiphon' || this.userModal.activeTab === 'softether')) this.userModal.activeTab = 'main';
         this.protocolOptions = [];
         this.protocolsLoading = true;
         try {
@@ -389,7 +449,12 @@
             this.mrttSaved=Object.assign({},saved);this.mrttChoice=Object.assign({},saved);
           }
         } catch(error) {}
-        if (this.userForm.sub_id) await this.loadPsiphonRoute();
+        if (this.userForm.sub_id) {
+          await this.loadPsiphonRoute();
+          await this.loadSoftEtherPoc();
+          await this.loadSoftEtherRoute();
+          await this.loadWarpRoute();
+        }
       },
       shareEntries() { this.$nextTick(()=>this.shareEntries.forEach(entry=>this.renderShareQR(entry))); },
       'userForm.unlimited'(v) {
@@ -418,6 +483,7 @@
           this.psiphonRoute.region = reply.obj.region || '';
           this.psiphonRoute.fallback_direct = !!reply.obj.fallback_direct;
           this.psiphonRoute.regions = reply.obj.regions || [];
+          if (this.psiphonRoute.enabled) this.routeProvider = 'psiphon';
         } catch(error) {
           if (subId === this.userForm.sub_id) this.$message.error('Не удалось загрузить маршрут Psiphon: ' + error.message);
         } finally {
@@ -442,6 +508,9 @@
           this.psiphonRoute.enabled = !!reply.obj.enabled;
           this.psiphonRoute.region = reply.obj.region || '';
           this.psiphonRoute.fallback_direct = !!reply.obj.fallback_direct;
+          this.softetherRoute.enabled = false;
+          this.warpRoute.enabled = false;
+          this.routeProvider = 'psiphon';
           this.$message.success('Маршрут сохранён и применён');
         } catch(error) {
           this.$message.error(error.message || String(error));
@@ -468,6 +537,148 @@
           this.$message.error(error.message || String(error));
         } finally {
           this.psiphonRoute.testing = false;
+        }
+      },
+      async testSoftEtherPoc() {
+        this.softetherPoc.testing = true;
+        this.softetherPoc.testResult = '';
+        try {
+          const res = await wdttFetchPost(basePath + 'panel/api/softether-poc', {
+            country:this.softetherPoc.country,
+          });
+          const reply = await res.json();
+          if (!reply.success) throw new Error(reply.msg || 'SoftEther POC не выполнен');
+          const ip = reply.obj.ip ? ' · IP: ' + reply.obj.ip : '';
+          this.softetherPoc.testResult = 'VPN Gate доступен: ' + reply.obj.server + ' · ' + reply.obj.country + ip + ' · temporary NIC удалён';
+        } catch(error) {
+          this.$message.error(error.message || String(error));
+        } finally {
+          this.softetherPoc.testing = false;
+        }
+      },
+      async loadSoftEtherPoc() {
+        this.softetherPoc.loading = true;
+        try {
+          const reply = await HttpUtil.get('/panel/api/softether-poc');
+          if (!reply.success) throw new Error(reply.msg || 'ошибка загрузки VPN Gate list');
+          this.softetherPoc.available = reply.obj.available !== false;
+          this.softetherPoc.countries = reply.obj.countries || [];
+          if (!this.softetherPoc.country && this.softetherPoc.countries.length) this.softetherPoc.country = '';
+        } catch(error) {
+          this.softetherPoc.available = false;
+          this.$message.error('Не удалось загрузить VPN Gate public list: ' + error.message);
+        } finally {
+          this.softetherPoc.loading = false;
+        }
+      },
+      async loadSoftEtherRoute() {
+        const subId = this.userForm.sub_id;
+        this.softetherRoute.loading = true;
+        this.softetherRoute.testResult = '';
+        try {
+          const reply = await HttpUtil.get('/panel/api/softether-user-route?sub_id=' + encodeURIComponent(subId));
+          if (!reply.success) throw new Error(reply.msg || 'ошибка загрузки маршрута');
+          this.softetherRoute.available = reply.obj.available !== false;
+          this.softetherRoute.enabled = !!reply.obj.enabled;
+          this.softetherRoute.country = reply.obj.country || '';
+          this.softetherRoute.fallback_direct = !!reply.obj.fallback_direct;
+          this.softetherRoute.countries = reply.obj.countries || [];
+          if (this.softetherRoute.enabled) this.routeProvider = 'softether';
+        } catch(error) {
+          this.softetherRoute.available = false;
+          this.$message.error('Не удалось загрузить маршрут SoftEther: ' + error.message);
+        } finally {
+          this.softetherRoute.loading = false;
+        }
+      },
+      async saveSoftEtherRoute() {
+        if (this.softetherRoute.enabled && !this.softetherRoute.country) {
+          this.$message.error('Выберите страну выхода');
+          return;
+        }
+        this.softetherRoute.saving = true;
+        try {
+          const res = await wdttFetchPost(basePath + 'panel/api/softether-user-route', {
+            op:'save', sub_id:this.userForm.sub_id, enabled:this.softetherRoute.enabled,
+            country:this.softetherRoute.country, fallback_direct:this.softetherRoute.fallback_direct,
+          });
+          const reply = await res.json();
+          if (!reply.success) throw new Error(reply.msg || 'ошибка применения маршрута');
+          this.softetherRoute.enabled = !!reply.obj.enabled;
+          this.softetherRoute.country = reply.obj.country || '';
+          this.softetherRoute.fallback_direct = !!reply.obj.fallback_direct;
+          this.psiphonRoute.enabled = false;
+          this.warpRoute.enabled = false;
+          this.routeProvider = 'softether';
+          this.$message.success('Маршрут SoftEther сохранён и применён');
+        } catch(error) {
+          this.$message.error(error.message || String(error));
+        } finally {
+          this.softetherRoute.saving = false;
+        }
+      },
+      async testSoftEtherRoute() {
+        if (!this.softetherRoute.country) {
+          this.$message.error('Выберите страну');
+          return;
+        }
+        this.softetherRoute.testing = true;
+        this.softetherRoute.testResult = '';
+        try {
+          const res = await wdttFetchPost(basePath + 'panel/api/softether-user-route', {
+            op:'test', sub_id:this.userForm.sub_id, country:this.softetherRoute.country,
+          });
+          const reply = await res.json();
+          if (!reply.success) throw new Error(reply.msg || 'страна недоступна');
+          const ip = reply.obj.ip ? ' · IP выхода: ' + reply.obj.ip : '';
+          this.softetherRoute.testResult = 'Страна подтверждена: ' + reply.obj.country + ip;
+        } catch(error) {
+          this.$message.error(error.message || String(error));
+        } finally {
+          this.softetherRoute.testing = false;
+        }
+      },
+      async loadWarpRoute() {
+        const subId = this.userForm.sub_id;
+        this.warpRoute.loading = true;
+        try {
+          const reply = await HttpUtil.get('/panel/api/warp-user-route?sub_id=' + encodeURIComponent(subId));
+          if (!reply.success) throw new Error(reply.msg || 'ошибка загрузки WARP маршрута');
+          this.warpRoute.available = reply.obj.available !== false;
+          this.warpRoute.enabled = !!reply.obj.enabled;
+          this.warpRoute.global_warp_enabled = !!reply.obj.global_warp_enabled;
+          if (this.warpRoute.enabled) this.routeProvider = 'warp';
+        } catch(error) {
+          this.warpRoute.available = false;
+          this.$message.error('Не удалось загрузить маршрут WARP: ' + error.message);
+        } finally {
+          this.warpRoute.loading = false;
+        }
+      },
+      async saveWarpRoute() {
+        this.warpRoute.saving = true;
+        try {
+          let keys = {};
+          if (this.warpRoute.enabled && !this.warpRoute.global_warp_enabled) {
+            const pair = Wireguard.generateKeypair();
+            keys = { private_key:pair.privateKey, public_key:pair.publicKey };
+          }
+          const res = await wdttFetchPost(basePath + 'panel/api/warp-user-route', {
+            op:'save', sub_id:this.userForm.sub_id, enabled:this.warpRoute.enabled,
+            ...keys,
+          });
+          const reply = await res.json();
+          if (!reply.success) throw new Error(reply.msg || 'ошибка применения WARP маршрута');
+          this.warpRoute.enabled = !!reply.obj.enabled;
+          this.warpRoute.global_warp_enabled = !!reply.obj.global_warp_enabled;
+          this.psiphonRoute.enabled = false;
+          this.softetherRoute.enabled = false;
+          this.routeProvider = 'warp';
+          this.$message.success('Маршрут WARP сохранён и применён');
+        } catch(error) {
+          this.$message.error(error.message || String(error));
+        } finally {
+          this.warpRoute.saving = false;
         }
       },
       setQRVisible(id,visible) { if(visible)this.qrVisible=id;else if(this.qrVisible===id)this.qrVisible=''; },

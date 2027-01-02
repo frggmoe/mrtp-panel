@@ -232,6 +232,12 @@ func compileProtocolRouting(raw string) (string, error) {
 	if err := injectPsiphonUserRoutes(cfg, children); err != nil {
 		return "", err
 	}
+	if err := injectSoftEtherUserRoutes(cfg, children); err != nil {
+		return "", err
+	}
+	if err := injectWarpUserRoutes(cfg, children); err != nil {
+		return "", err
+	}
 	result, err := json.MarshalIndent(cfg, "", "  ")
 	return string(result), err
 }
